@@ -41,15 +41,20 @@ public class OverlayRenderer implements Closeable {
     private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
     private int compositeProgram;
     private int compositeVao;
+    private final OverlayBackend backend;
+    private WindowOverlayPresenter windowPresenter;
 
     public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
 
     public OverlayRenderer() {
-        OverlayHook.init();
+        backend = OverlayBackend.select(RenderSystem.getDevice().getDeviceInfo().backendName());
+        if (backend == OverlayBackend.UNSUPPORTED) throw new OverlayHookException("UNSUPPORTED_BACKEND");
         try {
+            if (backend == OverlayBackend.OPENGL_SWAP) OverlayHook.init();
+            else this.windowPresenter = new WindowOverlayPresenter();
             this.initializeFramebuffers();
             this.resetGuiExtraction();
-            OverlayHook.subscribe(this.swapHandler);
+            if (backend == OverlayBackend.OPENGL_SWAP) OverlayHook.subscribe(this.swapHandler);
         } catch (RuntimeException | LinkageError error) {
             close();
             throw error;
@@ -81,6 +86,7 @@ public class OverlayRenderer implements Closeable {
                 }
                 if (this.compositeProgram != 0) GL33C.glDeleteProgram(this.compositeProgram);
                 if (this.compositeVao != 0) GL33C.glDeleteVertexArrays(this.compositeVao);
+                if (this.windowPresenter != null) this.windowPresenter.close();
             }
         }
     }
@@ -192,6 +198,7 @@ public class OverlayRenderer implements Closeable {
         if (this.overlayFramebuffer != null) {
             this.overlayFramebuffer.object.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
             this.guiFrame.invalidate();
+            if (this.windowPresenter != null) this.windowPresenter.invalidate();
         }
     }
 
@@ -213,13 +220,23 @@ public class OverlayRenderer implements Closeable {
         int dstRgb = GL33C.glGetInteger(GL33C.GL_BLEND_DST_RGB);
         int srcAlpha = GL33C.glGetInteger(GL33C.GL_BLEND_SRC_ALPHA);
         int dstAlpha = GL33C.glGetInteger(GL33C.GL_BLEND_DST_ALPHA);
+        int rgbEquation = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_RGB);
+        int alphaEquation = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_ALPHA);
+        int sampler = GL33C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
+        boolean cull = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
+        java.nio.ByteBuffer colorMask = org.lwjgl.BufferUtils.createByteBuffer(4);
+        GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, colorMask);
         try {
             GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, 0);
             GL33C.glViewport(0, 0, Minecraft.getInstance().getWindow().getWidth(),
                     Minecraft.getInstance().getWindow().getHeight());
             GL33C.glDisable(GL33C.GL_DEPTH_TEST);
             GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
+            GL33C.glDisable(GL33C.GL_CULL_FACE);
+            GL33C.glColorMask(true, true, true, true);
+            GL33C.glBindSampler(0, 0);
             GL33C.glEnable(GL33C.GL_BLEND);
+            GL33C.glBlendEquationSeparate(GL33C.GL_FUNC_ADD, GL33C.GL_FUNC_ADD);
             GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
                     GL33C.GL_ONE, GL33C.GL_ONE_MINUS_SRC_ALPHA);
             GL33C.glUseProgram(this.compositeProgram);
@@ -228,10 +245,14 @@ public class OverlayRenderer implements Closeable {
             GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
         } finally {
             GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, boundTexture);
+            GL33C.glBindSampler(0, sampler);
             GL33C.glActiveTexture(activeTexture);
             GL33C.glBindVertexArray(vao);
             GL33C.glUseProgram(program);
             GL33C.glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+            GL33C.glBlendEquationSeparate(rgbEquation, alphaEquation);
+            GL33C.glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
+            if (cull) GL33C.glEnable(GL33C.GL_CULL_FACE);
             if (!blend) GL33C.glDisable(GL33C.GL_BLEND);
             if (depth) GL33C.glEnable(GL33C.GL_DEPTH_TEST);
             if (scissor) GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
@@ -283,6 +304,7 @@ public class OverlayRenderer implements Closeable {
         if (this.overlayFramebuffer != null) {
             GuiContext context = this.currentGuiContext();
             this.guiFrame.beginFrame(!context.equals(this.guiContext));
+            if (!context.equals(this.guiContext) && this.windowPresenter != null) this.windowPresenter.invalidate();
             this.guiContext = context;
             this.resetGuiExtraction();
         }
@@ -315,13 +337,31 @@ public class OverlayRenderer implements Closeable {
 
     public void renderFrame() {
         // Other windows/contexts can swap too (for example a client's embedded browser).
-        if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()
-                || org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != Minecraft.getInstance().getWindow().handle()) return;
+        if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()) return;
+        if (backend == OverlayBackend.OPENGL_SWAP
+                && org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != Minecraft.getInstance().getWindow().handle()) return;
         if (!this.currentGuiContext().equals(this.guiContext)) this.guiFrame.invalidate();
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
+        if (backend == OverlayBackend.VULKAN_WINDOW) {
+            GuiContext snapshot = this.currentGuiContext();
+            windowPresenter.present(this.overlayFramebuffer != null && guiFrame.canPresent()
+                    ? this.overlayFramebuffer.object : null, guiFrame.revision(), hitboxes,
+                () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
+            return;
+        }
         if (hitboxes != null) renderQuad(hitboxes);
         if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
             renderQuad(this.overlayFramebuffer.object);
+        }
+    }
+
+    public void presentVulkanFrame() {
+        if (backend != OverlayBackend.VULKAN_WINDOW) return;
+        try {
+            renderFrame();
+        } catch (RuntimeException | LinkageError error) {
+            if (windowPresenter != null) windowPresenter.invalidate();
+            LiveHider.reportOverlayFailure("PRIVATE_WINDOW_FAILED");
         }
     }
 

@@ -4,12 +4,16 @@
 
 A **Minecraft (Fabric, 26.2) client mod** that keeps your stream safe. It anonymizes player names, normalizes item names, rewrites scoreboard/keyword content, obfuscates skins, and provides an OBS overlay layer for sensitive HUD information.
 
-This directory is the local 26.2 port used by Embers Client. The sibling `D:/Program/Live Hider` source remains untouched. The port compiles, passes its Java tests, and initializes in a Fabric 26.2 development client. Empty overlay frames are skipped to avoid unnecessary GPU composite passes. OBS capture behavior still needs a real capture check before streaming. Configuration UI protection defaults to off until that check is complete.
+This directory is the internal Fabric 26.2 port used by Embers Client, maintained on `mc/26.2`. It includes the v1.1.4.1 text-privacy fixes and separate OpenGL and native Vulkan overlay paths. Configuration UI protection defaults to off. See [the compatibility report](docs/26.2_COMPATIBILITY.md) for the tested capture settings and remaining manual checks.
+
+On **OpenGL**, disable **Capture third-party overlays** in OBS Game Capture properties. The existing swap hook is retained for low latency; enabling that OBS option can record its private layer.
+
+On **native Vulkan**, Windows shows the private layer in a separate, click-through, capture-excluded overlay window. GPU readback is asynchronous, bounded to one in-flight frame and at most 60 updates per second. Windowed and borderless operation should be checked on the target computer; exclusive fullscreen and every shader/client combination are not certified.
 
 ## Features
 
 - **Name anonymization** — real player names become `[Player]+#0000` (your own name can be `HIDE` / `CUSTOM` / `RANDOM`).
-- **Item name normalization** — renamed items display their registry name.
+- **Item name normalization** — renamed items display their localized Minecraft name, including resource-pack translations.
 - **Content redaction** — keyword/regex matching + auto-grab of the server's IP & name.
 - **Scoreboard mapping** — chain keyword → replacement rules.
 - **Skin obfuscation** — force Steve.
@@ -42,11 +46,11 @@ Requires JDK 25+ (Java 26 works).
 gradlew.bat build
 ```
 
-The jar is output to `build/libs/[26.2]StreamShield-1.1.3+26.2-fabric.jar`.
+The jar is output to `build/libs/[26.2]StreamShield-1.1.4+26.2-fabric.jar`.
 
 ## CI / Releases
 
-GitHub Actions builds on every push and,  publishes a **GitHub Release** with the built jar. See [`.github/workflows/build.yml`](.github/workflows/build.yml).
+This is an internal Fabric branch. Its workflow builds Fabric only; the inherited `neoforge/` directory still targets 26.1.2 and is not a 26.2 port. Public release publishing is not part of the local compatibility work.
 
 ## Publishing to Modrinth
 

@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.18-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.18.4'
 }
 
 version = project.mod_version
@@ -82,4 +82,53 @@ tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask
     runDir = layout.buildDirectory.dir('production-smoke')
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     programArgs.addAll('--username', 'StreamShieldTest', '--accessToken', '0')
+}
+
+// Integration fixture is a separate mod and is never included in the distributed jar.
+sourceSets {
+    overlaySmoke {
+        java.srcDir 'tools/overlay-smoke/java'
+        resources.srcDir 'tools/overlay-smoke/resources'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+tasks.register('overlaySmokeJar', Jar) {
+    dependsOn tasks.named('overlaySmokeClasses')
+    from sourceSets.overlaySmoke.output
+    archiveFileName = 'streamshield-overlay-smoke.jar'
+    destinationDirectory = layout.buildDirectory.dir('smoke-fixture')
+}
+tasks.register('overlaySmoke', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    def backend = providers.gradleProperty('smokeBackend').getOrElse('opengl')
+    def label = providers.gradleProperty('smokeLabel').getOrElse(backend)
+    mods.from(tasks.named('jar').flatMap { it.archiveFile })
+    mods.from(tasks.named('overlaySmokeJar').flatMap { it.archiveFile })
+    mods.from(configurations.productionSmokeMods)
+    if (providers.gradleProperty('smokeMods').isPresent()) {
+        mods.from(providers.gradleProperty('smokeMods').get().split(';').collect { file(it) })
+    }
+    runDir = layout.buildDirectory.dir("overlay-smoke-${label}")
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs.addAll('-Xmx2G', '-Dstreamshield.smoke=true', '-Dstreamshield.smoke.hold=' + providers.gradleProperty('smokeHold').getOrElse('false'))
+    programArgs.addAll('--username', 'StreamShieldTest', '--accessToken', '0', '--width', '854', '--height', '480',
+        '--graphicsBackend', backend)
+    doFirst {
+        runDir.get().file('result.json').asFile.delete()
+        runDir.get().file('ready.json').asFile.delete()
+        runDir.get().file('continue').asFile.delete()
+        runDir.get().file('protected-ready.json').asFile.delete()
+        runDir.get().file('continue-private').asFile.delete()
+    }
+    doLast {
+        def reportFile = runDir.get().file('result.json').asFile
+        if (!reportFile.exists()) throw new GradleException('Overlay smoke produced no result.')
+        def report = new groovy.json.JsonSlurper().parse(reportFile)
+        if (!backend.equalsIgnoreCase(report.backend ?: '')) {
+            throw new GradleException('Overlay smoke did not run the requested graphics backend.')
+        }
+        if (report.containsKey('failure') || report.values().any { it == false }) {
+            throw new GradleException('Overlay smoke assertions failed; inspect result.json.')
+        }
+    }
 }

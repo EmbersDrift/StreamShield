@@ -36,6 +36,10 @@ public final class LiveHider {
     public static boolean getIsInitialized() { return LIFECYCLE.state() == OverlayLifecycle.State.READY; }
     public static String getOverlayStatus() { return LIFECYCLE.state().name(); }
     public static String getOverlayFailureCode() { return LIFECYCLE.failureCode(); }
+    public static String getOverlayBackend() {
+        var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
+        return device == null ? "WAITING" : livehider.overlay.OverlayBackend.select(device.getDeviceInfo().backendName()).name();
+    }
     public static IOverlayAPI getAPI() { return api; }
 
     @Nullable

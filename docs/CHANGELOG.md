@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- Native Minecraft 26.2 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window. Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
+- Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
+- Separate production-jar smoke fixtures for chat rebuilding, name priority, private render targets, configuration shielding and real OBS Game Capture probes. Test mods are excluded from the distributed jar.
+
 ### Fixed
 
+- Synchronize the v1.1.4.1 privacy changes: literal substring matching, embedded scoreboard names, name priority over custom rules, and resource-pack font preservation.
+- Refresh existing 26.2 chat lines immediately when privacy settings change using the HUD chat component.
+- Default configuration protection consistently to off, arm immediately when an enabled setting is saved, preserve active sessions when the preference is disabled, and disable Resume when no session is active.
+- Restore formatted previews in name-privacy input fields without changing scoreboard rule editors.
+- Preserve additional OpenGL sampler, blend-equation, culling and color-write state around overlay compositing.
 - Render redirected hitboxes during the world draw pass with current scene depth, preventing through-wall outlines in the 26.2 port, including Lunar custom hitbox styles. Keep hitbox feature buffers separate from world and held-item rendering.
 - Keep redirected HUD overlays visible between cached HUD updates, preventing TAB and unfocused chat from flashing in clients that skip HUD extraction on some frames.
 - Clear retained overlay pixels on real empty HUD updates, screen/world changes, TAB visibility changes, F1 and resizing; present overlays only on the game's render thread and OpenGL context.

@@ -9,6 +9,7 @@ final class OverlayGuiFrame {
     private boolean updateRequested;
     private boolean cleared;
     private boolean presentable;
+    private long revision;
 
     void beginFrame(boolean contextChanged) {
         if (contextChanged) invalidate();
@@ -36,7 +37,10 @@ final class OverlayGuiFrame {
     void endDraw() {
         presentable = true;
         invalidated = false;
+        revision++;
     }
+
+    long revision() { return revision; }
 
     boolean canPresent() {
         return presentable;

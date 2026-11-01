@@ -18,6 +18,20 @@ import net.minecraft.resources.Identifier;
  * at swap time. Ported from obs-overlay (MIT, author zziger).
  */
 public final class OverlayPipelines {
+    public static final RenderPipeline WINDOW_COMPOSITE =
+        RenderPipeline.builder(new Snippet[0])
+            .withLocation(Identifier.fromNamespaceAndPath("live_hider", "pipeline/window_composite"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("live_hider", "core/overlay"))
+            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
+            .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA),
+                GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_ALL))
+            // Vulkan creates a no-depth pipeline only when the depth state is absent.
+            // ALWAYS_PASS still requests a depth attachment and leaves the no-depth handle null.
+            .withDepthStencilState(Optional.empty())
+            .withCull(false)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+            .build();
     public static final RenderPipeline OVERLAY_COMPOSITE =
         RenderPipeline.builder(new Snippet[0])
             .withLocation(Identifier.fromNamespaceAndPath("live_hider", "pipeline/overlay_composite"))
@@ -36,6 +50,8 @@ public final class OverlayPipelines {
         // The accessor is remapped with the mod, including Fabric production field names.
         RenderPipelinesAccessor.liveHider$getPipelines()
             .put(OVERLAY_COMPOSITE.getLocation(), OVERLAY_COMPOSITE);
+        RenderPipelinesAccessor.liveHider$getPipelines()
+            .put(WINDOW_COMPOSITE.getLocation(), WINDOW_COMPOSITE);
     }
 
     /**

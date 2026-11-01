@@ -104,6 +104,7 @@ public final class LiveHiderDiagnostics {
         JsonObject overlay = new JsonObject();
         overlay.addProperty("status", status());
         overlay.addProperty("failureCode", failureCode());
+        overlay.addProperty("backend", LiveHider.getOverlayBackend());
         overlay.addProperty("obsCaptureAutomaticallyVerified", false);
         report.add("overlay", overlay);
         JsonObject settings = new JsonObject();

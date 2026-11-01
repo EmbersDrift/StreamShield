@@ -52,6 +52,8 @@ public final class LiveHiderPreflightScreen {
         ConfigEntryBuilder entries = builder.entryBuilder();
         ConfigCategory category = builder.getOrCreateCategory(t("title"));
         category.addEntry(entries.startTextDescription(t("manual_check")).build());
+        category.addEntry(new LiveStatusEntry(t("capture_mode"), () ->
+            t("VULKAN_WINDOW".equals(LiveHider.getOverlayBackend()) ? "capture_vulkan" : "capture_opengl")));
         category.addEntry(new LiveStatusEntry(t("title"), LiveHiderPreflightScreen::overlayStatusText));
         category.addEntry(new LiveStatusEntry(t("failure_code"),
             () -> t("failure_code", LiveHiderDiagnostics.failureCode())));

@@ -1,0 +1,259 @@
+{
+  "date": "2026-11-01",
+  "scope": "internal Fabric 26.2",
+  "unitTests": {
+    "tests": 118,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "embersClientCompile": "passed",
+  "matrix": [
+    {
+      "profile": "opengl-obs",
+      "runtime": {
+        "backend": "OpenGL",
+        "configurationProtectionDefaultsOff": true,
+        "inactiveResumeDoesNotArmShield": true,
+        "existingChatRefreshesAfterEnablingRedaction": true,
+        "scoreboardNamesTakePriorityAndSubstringsMatch": true,
+        "hudMainTargetExcludesPrivateLayer": true,
+        "privateGuiRgba": "ff00ffff",
+        "privateGuiTargetRgb": "ff00ff",
+        "localGlFramebufferContainsPrivateLayer": true,
+        "enablingProtectionArmsShield": true,
+        "childScreenRetainsProtection": true,
+        "protectedScreenMainTargetIsShieldColor": true,
+        "confirmedResumeReleasesAfterTransitionFrames": true
+      },
+      "obs": {
+        "obsVersion": "33.0.1",
+        "captureKind": "game_capture",
+        "backend": "OpenGL",
+        "hudCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "thirdPartyOverlays": {
+          "supported": false,
+          "requirement": "Disable Capture third-party overlays"
+        },
+        "expectedThirdPartyExposure": {
+          "passed": true,
+          "centerRgb": [
+            255,
+            0,
+            255
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "configurationCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            16,
+            24
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        }
+      }
+    },
+    {
+      "profile": "opengl-sodium-iris-obs",
+      "runtime": {
+        "backend": "OpenGL",
+        "configurationProtectionDefaultsOff": true,
+        "inactiveResumeDoesNotArmShield": true,
+        "existingChatRefreshesAfterEnablingRedaction": true,
+        "scoreboardNamesTakePriorityAndSubstringsMatch": true,
+        "hudMainTargetExcludesPrivateLayer": true,
+        "privateGuiRgba": "ff00ffff",
+        "privateGuiTargetRgb": "ff00ff",
+        "localGlFramebufferContainsPrivateLayer": true,
+        "enablingProtectionArmsShield": true,
+        "childScreenRetainsProtection": true,
+        "protectedScreenMainTargetIsShieldColor": true,
+        "confirmedResumeReleasesAfterTransitionFrames": true
+      },
+      "obs": {
+        "obsVersion": "33.0.1",
+        "captureKind": "game_capture",
+        "backend": "OpenGL",
+        "hudCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "thirdPartyOverlays": {
+          "supported": false,
+          "requirement": "Disable Capture third-party overlays"
+        },
+        "expectedThirdPartyExposure": {
+          "passed": true,
+          "centerRgb": [
+            255,
+            0,
+            255
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "configurationCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            16,
+            24
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        }
+      }
+    },
+    {
+      "profile": "vulkan-obs",
+      "runtime": {
+        "backend": "Vulkan",
+        "configurationProtectionDefaultsOff": true,
+        "inactiveResumeDoesNotArmShield": true,
+        "existingChatRefreshesAfterEnablingRedaction": true,
+        "scoreboardNamesTakePriorityAndSubstringsMatch": true,
+        "hudMainTargetExcludesPrivateLayer": true,
+        "privateGuiRgba": "ff00ffff",
+        "privateGuiTargetRgb": "ff00ff",
+        "composedRgba": "ff00ffff",
+        "composedRgb": "ff00ff",
+        "vulkanFocusAtInspection": "background",
+        "vulkanOverlayHidesWhenUnfocused": true,
+        "vulkanReadbackReachesPrivateWindow": true,
+        "vulkanPrivateCenterRgb": "ff00ff",
+        "vulkanPrivateWindowContainsOverlayPixels": true,
+        "vulkanPrivateWindowPreservesPremultipliedAlpha": true,
+        "enablingProtectionArmsShield": true,
+        "childScreenRetainsProtection": true,
+        "protectedScreenMainTargetIsShieldColor": true,
+        "confirmedResumeReleasesAfterTransitionFrames": true
+      },
+      "obs": {
+        "obsVersion": "33.0.1",
+        "captureKind": "game_capture",
+        "backend": "Vulkan",
+        "hudCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "hudCaptureWithThirdPartyOverlays": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "configurationCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            16,
+            24
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        }
+      }
+    },
+    {
+      "profile": "vulkan-sodium-obs",
+      "runtime": {
+        "backend": "Vulkan",
+        "configurationProtectionDefaultsOff": true,
+        "inactiveResumeDoesNotArmShield": true,
+        "existingChatRefreshesAfterEnablingRedaction": true,
+        "scoreboardNamesTakePriorityAndSubstringsMatch": true,
+        "hudMainTargetExcludesPrivateLayer": true,
+        "privateGuiRgba": "ff00ffff",
+        "privateGuiTargetRgb": "ff00ff",
+        "composedRgba": "ff00ffff",
+        "composedRgb": "ff00ff",
+        "vulkanFocusAtInspection": "foreground",
+        "vulkanReadbackReachesPrivateWindow": true,
+        "vulkanPrivateCenterRgb": "ff00ff",
+        "vulkanPrivateWindowContainsOverlayPixels": true,
+        "vulkanPrivateWindowPreservesPremultipliedAlpha": true,
+        "enablingProtectionArmsShield": true,
+        "childScreenRetainsProtection": true,
+        "protectedScreenMainTargetIsShieldColor": true,
+        "confirmedResumeReleasesAfterTransitionFrames": true
+      },
+      "obs": {
+        "obsVersion": "33.0.1",
+        "captureKind": "game_capture",
+        "backend": "Vulkan",
+        "hudCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "hudCaptureWithThirdPartyOverlays": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            96,
+            32
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        },
+        "configurationCapture": {
+          "passed": true,
+          "centerRgb": [
+            16,
+            16,
+            24
+          ],
+          "consecutiveFrames": 4,
+          "animatedControlObserved": true
+        }
+      }
+    }
+  ],
+  "unsupported": [
+    {
+      "profile": "native Vulkan + Iris 1.11.4 (with Sodium 0.9.2)",
+      "observedFailure": "Iris SamplerLimits initializes GL11C.glGetInteger without a GL context during renderer initialization."
+    }
+  ],
+  "manualPending": [
+    "Actual Lunar Client session",
+    "World hitboxes/held items/GUI transitions",
+    "Shader packs enabled",
+    "Exclusive fullscreen and monitor/DPI changes",
+    "Third-party Vulkan replacement mods"
+  ]
+}
