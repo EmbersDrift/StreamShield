@@ -5,6 +5,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OverlayPixelsTest {
+    @Test void detectsDuplicateDibImagesRegardlessOfBufferByteOrder() {
+        var source = ByteBuffer.allocateDirect(16).order(java.nio.ByteOrder.BIG_ENDIAN);
+        source.put(new byte[] {1, 2, 3, -1, 50, 100, -1, 60, 99, 98, 97, 0, 7, 8, 9, -1}).flip();
+        var destination = ByteBuffer.allocateDirect(16).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        assertTrue(OverlayPixels.rgbaToBgraIfChanged(source, destination, 2, 2));
+        assertEquals(0xff010203, destination.getInt(0));
+        assertEquals(0x3c323c3c, destination.getInt(4));
+        assertEquals(0, destination.getInt(8));
+        assertFalse(OverlayPixels.rgbaToBgraIfChanged(source, destination, 2, 2));
+        source.put(0, (byte) 10);
+        assertTrue(OverlayPixels.rgbaToBgraIfChanged(source, destination, 2, 2));
+        assertEquals(0, source.position());
+        assertEquals(0, destination.position());
+    }
     @Test void preservesRowOrderAndPremultipliedTransparency() {
         var src = ByteBuffer.wrap(new byte[] {100, 50, 10, (byte) 128, 1, 2, 3, (byte) 255});
         var dst = ByteBuffer.allocate(8);

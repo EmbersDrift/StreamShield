@@ -35,7 +35,12 @@ public class OverlayRenderer implements Closeable {
     private OverlayFramebuffer overlayFramebuffer;
     private final OverlayGuiFrame guiFrame = new OverlayGuiFrame();
     private GuiContext guiContext;
-    private final GuiRenderState overlayGuiState = new GuiRenderState();
+    private OverlayRegion guiRegion, nextGuiRegion;
+    private GuiRenderState overlayGuiState = new GuiRenderState();
+    private GuiRenderState queuedGuiState = new GuiRenderState();
+    private boolean queuedGui;
+    private long queuedAt, completedGuiDraws, nextGuiDraw;
+    private int guiScale;
     private GuiGraphicsExtractor overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
     private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
@@ -95,6 +100,7 @@ public class OverlayRenderer implements Closeable {
         Minecraft client = Minecraft.getInstance();
         RenderTarget simpleFramebuffer = new TextureTarget("Overlay Target", client.getWindow().getWidth(), client.getWindow().getHeight(), true, GpuFormat.RGBA8_UNORM);
         this.overlayFramebuffer = new OverlayFramebuffer(simpleFramebuffer);
+        this.guiScale = client.getWindow().getGuiScale();
         clearFramebuffer(simpleFramebuffer);
     }
 
@@ -118,6 +124,8 @@ public class OverlayRenderer implements Closeable {
     @NotNull
     public GuiRenderer getOverlayGuiRenderer(GuiRenderer copyFrom) {
         if (this.overlayGuiRenderer != null) {
+            ((GuiRendererAccessor) this.overlayGuiRenderer).liveHider$setRenderState(
+                backend == OverlayBackend.VULKAN_WINDOW ? queuedGuiState : overlayGuiState);
             return this.overlayGuiRenderer;
         }
         try {
@@ -129,7 +137,7 @@ public class OverlayRenderer implements Closeable {
             List<?> pipRenderers = NEOFORGE
                 ? List.of()
                 : ((FabricGuiRendererAccessor) copyFrom).getPictureInPictureRenderers().values().stream().toList();
-            this.overlayGuiRenderer = new GuiRenderer(this.overlayGuiState,
+            this.overlayGuiRenderer = new GuiRenderer(backend == OverlayBackend.VULKAN_WINDOW ? queuedGuiState : overlayGuiState,
                 access.getFeatureRenderDispatcher(), (List) pipRenderers);
         } catch (RuntimeException e) {
             throw new IllegalStateException("Unable to create StreamShield overlay GUI renderer", e);
@@ -170,7 +178,8 @@ public class OverlayRenderer implements Closeable {
         if (!component.isOverlayEnabled()) {
             return original;
         }
-        this.markGuiExtraction();
+        // Merely requesting a context (e.g. the always-called, closed F3 overlay) is not
+        // an empty HUD update. The actual HUD extraction tail signals those explicitly.
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
@@ -180,8 +189,17 @@ public class OverlayRenderer implements Closeable {
     }
 
     public void beginDraw() {
+        beginDraw(false);
+    }
+
+    public void beginDraw(boolean fullScreen) {
         if (this.overlayFramebuffer != null) {
-            if (this.guiFrame.beginDraw()) clearFramebuffer(this.overlayFramebuffer.object);
+            if (!fullScreen) completedGuiDraws++;
+            if (this.guiFrame.beginDraw()) {
+                clearFramebuffer(this.overlayFramebuffer.object);
+                guiRegion = nextGuiRegion;
+            }
+            if (fullScreen) guiRegion = OverlayRegion.full(overlayFramebuffer.object.width, overlayFramebuffer.object.height);
             this.framebufferOverridden = true;
         }
     }
@@ -194,10 +212,21 @@ public class OverlayRenderer implements Closeable {
     }
 
     public void onResolutionChanged(Minecraft client) {
-        this.hitboxOverlay.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+        int width = client.getWindow().getWidth(), height = client.getWindow().getHeight();
+        int scale = client.getWindow().getGuiScale();
         if (this.overlayFramebuffer != null) {
-            this.overlayFramebuffer.object.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+            var target = this.overlayFramebuffer.object;
+            boolean resized = target.width != width || target.height != height;
+            // Fullscreen focus/minimize transitions can notify an unchanged framebuffer size.
+            // Reallocating here discards a cached HUD even though no new extraction is required.
+            if (!resized && scale == guiScale) return;
+            guiScale = scale;
+            if (resized) {
+                this.hitboxOverlay.resize(width, height);
+                target.resize(width, height);
+            }
             this.guiFrame.invalidate();
+            queuedGuiState.reset(); queuedGui = false;
             if (this.windowPresenter != null) this.windowPresenter.invalidate();
         }
     }
@@ -303,9 +332,8 @@ public class OverlayRenderer implements Closeable {
         this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
             GuiContext context = this.currentGuiContext();
-            this.guiFrame.beginFrame(!context.equals(this.guiContext));
-            if (!context.equals(this.guiContext) && this.windowPresenter != null) this.windowPresenter.invalidate();
-            this.guiContext = context;
+            this.guiFrame.beginFrame(false);
+            updateGuiContext(context);
             this.resetGuiExtraction();
         }
     }
@@ -313,17 +341,67 @@ public class OverlayRenderer implements Closeable {
     /** Cached HUD frames must reuse the last completed target rather than draw an empty one. */
     public boolean shouldRenderGui() {
         GuiContext context = this.currentGuiContext();
-        if (!context.equals(this.guiContext)) {
-            this.guiFrame.invalidate();
-            this.guiContext = context;
+        updateGuiContext(context);
+        boolean content = this.hasOverlayContent();
+        long now = System.nanoTime();
+        boolean render = this.guiFrame.shouldRender(content, now);
+        if (backend == OverlayBackend.OPENGL_SWAP) {
+            return render;
         }
-        return this.guiFrame.needsRender() || this.hasOverlayContent();
+        if (content) {
+            // Keep only the newest complete CPU snapshot. A cached one-shot extraction must
+            // survive intervening empty frames until the 60 Hz presenter can consume it.
+            var spare = queuedGuiState;
+            queuedGuiState = overlayGuiState;
+            overlayGuiState = spare;
+            queuedGui = true;
+            queuedAt = now;
+        } else if (render && (!queuedGui || now - queuedAt >= 50_000_000L)) {
+            queuedGuiState.reset();
+            queuedGui = true;
+        }
+        if (!queuedGui || now < nextGuiDraw || !windowPresenter.canAcceptGui(now)) return false;
+        nextGuiRegion = guiBounds(queuedGuiState);
+        queuedGui = false;
+        nextGuiDraw = now + 16_666_667;
+        return true;
+    }
+
+    private void updateGuiContext(GuiContext context) {
+        if (context.equals(guiContext)) return;
+        queuedGuiState.reset(); queuedGui = false;
+        if (context.sameSurface(guiContext)) {
+            // Keep the complete old TAB/chat snapshot until its replacement reaches Windows.
+            guiFrame.requestUpdate();
+            if (windowPresenter != null) windowPresenter.refresh();
+        } else {
+            guiFrame.invalidate();
+            if (windowPresenter != null) windowPresenter.invalidate();
+        }
+        guiContext = context;
+    }
+
+    private OverlayRegion guiBounds(GuiRenderState state) {
+        var bounds = new OverlayRegion.Bounds();
+        java.util.function.Consumer<net.minecraft.client.renderer.state.gui.ScreenArea> include = area -> {
+            var rectangle = area.bounds();
+            if (rectangle == null) bounds.unknown();
+            else bounds.include(rectangle.left(), rectangle.top(), rectangle.right(), rectangle.bottom());
+        };
+        state.forEachElement(include::accept, GuiRenderState.TraverseRange.ALL);
+        state.forEachText(include::accept);
+        // Item/PiP renderers can draw outside their nominal icon area. Preserve them conservatively.
+        state.forEachItem(item -> bounds.unknown());
+        state.forEachPictureInPicture(picture -> bounds.unknown());
+        var window = Minecraft.getInstance().getWindow();
+        return bounds.pixels(window.getWidth(), window.getHeight(), window.getGuiScale());
     }
 
     private GuiContext currentGuiContext() {
         Minecraft minecraft = Minecraft.getInstance();
         return new GuiContext(minecraft.level, minecraft.gui.screen(), minecraft.gui.overlay(),
             minecraft.gui.hud.isHidden(), minecraft.options.keyPlayerList.isDown(),
+            minecraft.getDebugOverlay().showDebugScreen(),
             livehider.client.PrivacyShield.active());
     }
 
@@ -340,12 +418,12 @@ public class OverlayRenderer implements Closeable {
         if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()) return;
         if (backend == OverlayBackend.OPENGL_SWAP
                 && org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != Minecraft.getInstance().getWindow().handle()) return;
-        if (!this.currentGuiContext().equals(this.guiContext)) this.guiFrame.invalidate();
+        updateGuiContext(this.currentGuiContext());
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
         if (backend == OverlayBackend.VULKAN_WINDOW) {
             GuiContext snapshot = this.currentGuiContext();
-            windowPresenter.present(this.overlayFramebuffer != null && guiFrame.canPresent()
-                    ? this.overlayFramebuffer.object : null, guiFrame.revision(), hitboxes,
+            windowPresenter.present(this.overlayFramebuffer != null && guiFrame.canPresent() && guiRegion != null
+                    ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
                 () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
             return;
         }
@@ -365,6 +443,10 @@ public class OverlayRenderer implements Closeable {
         }
     }
 
-    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean shield) {
+    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean debug, boolean shield) {
+        boolean sameSurface(GuiContext other) {
+            return other != null && level == other.level && screen == other.screen && overlay == other.overlay
+                && hideGui == other.hideGui && shield == other.shield;
+        }
     }
 }

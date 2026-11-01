@@ -10,6 +10,7 @@ import json
 import pathlib
 import sys
 import time
+import uuid
 
 root = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'build/compat-tools/python'))
@@ -68,7 +69,7 @@ def capture(name, expected, timeout=35):
         actual = image.getpixel((image.width // 2, image.height // 2))
         if actual == expected:
             consecutive += 1
-            controls.add(image.getpixel((20, 20)))
+            controls.add(image.getpixel((round(7 * image.width / gui_width), round(7 * image.height / gui_height))))
             # Observe multiple fresh frames, not a cached screenshot from before a setting change.
             fresh = expected == (16, 16, 24) or {(255, 0, 0), (0, 0, 255)}.issubset(controls)
             if consecutive >= 4 and fresh:
@@ -82,7 +83,7 @@ def capture(name, expected, timeout=35):
 
 
 report = {'obsVersion': call('GetVersion')['obsVersion'], 'captureKind': 'game_capture'}
-source = 'StreamShieldGameProbe'
+source = 'StreamShieldGameProbe-' + uuid.uuid4().hex[:8]
 try:
     for audio in call('GetInputList')['inputs']:
         try:
@@ -90,17 +91,25 @@ try:
         except RuntimeError:
             pass
     wait_file('ready.json')
-    backend = json.loads((directory / 'ready.json').read_text())['backend']
+    ready = json.loads((directory / 'ready.json').read_text())
+    backend = ready['backend']
+    gui_width, gui_height = ready.get('guiWidth', 285), ready.get('guiHeight', 160)
     report['backend'] = backend
     scene = 'StreamShieldProbe'
     if scene not in [s['sceneName'] for s in call('GetSceneList')['scenes']]:
         call('CreateScene', {'sceneName': scene})
     call('SetCurrentProgramScene', {'sceneName': scene})
-    if source not in [x['inputName'] for x in call('GetInputList')['inputs']]:
-        call('CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'game_capture',
-                            'inputSettings': {'capture_mode': 'window', 'capture_overlays': False}, 'sceneItemEnabled': True})
+    # Consecutive synthetic clients have identical window selectors. Recreate only our own
+    # probe source so OBS cannot retain the previous process's hook/shared texture.
+    for previous in call('GetInputList')['inputs']:
+        name = previous['inputName']
+        if name == 'StreamShieldGameProbe' or name.startswith('StreamShieldGameProbe-'):
+            call('RemoveInput', {'inputName': name})
+    call('CreateInput', {'sceneName': scene, 'inputName': source, 'inputKind': 'game_capture',
+                        'inputSettings': {'capture_mode': 'window', 'capture_overlays': False}, 'sceneItemEnabled': True})
     items = call('GetInputPropertiesListPropertyItems', {'inputName': source, 'propertyName': 'window'})['propertyItems']
-    candidates = [x for x in items if 'java.exe' in x.get('itemValue', '') and 'Minecraft' in x.get('itemName', '')]
+    candidates = [x for x in items if 'java.exe' in x.get('itemValue', '')
+                  and 'StreamShield Synthetic Probe' in x.get('itemName', '')]
     assert len(candidates) == 1, 'Expected exactly one synthetic Minecraft window'
     settings = {'capture_mode': 'window', 'window': candidates[0]['itemValue'], 'priority': 1, 'capture_overlays': False}
     call('SetInputSettings', {'inputName': source, 'inputSettings': settings, 'overlay': True})
@@ -127,6 +136,10 @@ except BaseException as error:
     (directory / 'continue-private').touch()
 finally:
     (directory / 'obs-result.json').write_text(json.dumps(report, indent=2))
+    try:
+        call('RemoveInput', {'inputName': source})
+    except RuntimeError:
+        pass
     socket.close()
 print(json.dumps(report))
 if 'failure' in report:

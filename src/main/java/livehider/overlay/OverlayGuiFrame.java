@@ -10,10 +10,13 @@ final class OverlayGuiFrame {
     private boolean cleared;
     private boolean presentable;
     private long revision;
+    private boolean hadContent;
+    private boolean refreshRequested;
+    private long emptySince = -1;
 
     void beginFrame(boolean contextChanged) {
         if (contextChanged) invalidate();
-        updateRequested = invalidated;
+        updateRequested = invalidated || refreshRequested;
         cleared = false;
     }
 
@@ -23,6 +26,28 @@ final class OverlayGuiFrame {
 
     boolean needsRender() {
         return updateRequested;
+    }
+
+    /** Cached clients can emit alternating empty extractions while a panel remains visible. */
+    boolean shouldRender(boolean hasContent, long now) {
+        if (hasContent) {
+            hadContent = true;
+            emptySince = -1;
+            return true;
+        }
+        if (invalidated) { hadContent = false; return true; }
+        if (!updateRequested || !hadContent) return false;
+        if (emptySince < 0) emptySince = now;
+        if (now - emptySince < 50_000_000L) return false;
+        hadContent = false;
+        return true;
+    }
+
+    /** A panel toggle requests a replacement without blanking a completed display frame. */
+    void requestUpdate() {
+        refreshRequested = true;
+        updateRequested = true;
+        emptySince = -1;
     }
 
     /** Returns true only for the first pass that needs to clear this frame's target. */
@@ -37,6 +62,7 @@ final class OverlayGuiFrame {
     void endDraw() {
         presentable = true;
         invalidated = false;
+        refreshRequested = false;
         revision++;
     }
 
@@ -51,5 +77,6 @@ final class OverlayGuiFrame {
         updateRequested = true;
         cleared = false;
         presentable = false;
+        emptySince = -1;
     }
 }

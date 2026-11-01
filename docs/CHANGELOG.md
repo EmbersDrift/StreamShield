@@ -7,6 +7,7 @@
 - Native Minecraft 26.2 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window. Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
 - Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
 - Separate production-jar smoke fixtures for chat rebuilding, name priority, private render targets, configuration shielding and real OBS Game Capture probes. Test mods are excluded from the distributed jar.
+- A reproducible, uncapped 1080p fullscreen Vulkan HUD workload probe, with private-pixel validation and separate overlay-off/on measurements.
 
 ### Fixed
 
@@ -17,7 +18,13 @@
 - Preserve additional OpenGL sampler, blend-equation, culling and color-write state around overlay compositing.
 - Render redirected hitboxes during the world draw pass with current scene depth, preventing through-wall outlines in the 26.2 port, including Lunar custom hitbox styles. Keep hitbox feature buffers separate from world and held-item rendering.
 - Keep redirected HUD overlays visible between cached HUD updates, preventing TAB and unfocused chat from flashing in clients that skip HUD extraction on some frames.
-- Clear retained overlay pixels on real empty HUD updates, screen/world changes, TAB visibility changes, F1 and resizing; present overlays only on the game's render thread and OpenGL context.
+- Replace TAB snapshots without hiding the private window between updates. Brief empty HUD extractions retain the completed snapshot; sustained empty updates expire after a 50 ms grace period. Screen/world changes, F1, resizing and configuration-protection changes still invalidate immediately.
+- Reduce Vulkan overlay overhead: queue the latest CPU HUD snapshot and draw/read back at most 60 times per second; retain one-shot cached extractions until consumed; reuse the game's normal GPU submission instead of adding a submission per private update.
+- Read a single private layer directly, crop known GUI bounds before GPU readback, reuse readback/DIB capacity, and skip unchanged Windows compositor uploads. Unknown/custom bounds, item/PiP rendering and hitbox layers retain conservative full-frame handling.
+- Preserve alpha and resource-pack text geometry while cropping, avoid repeated native show/hide/move calls, and remove an unnecessary test-icon framebuffer clear.
+- Retry cached Vulkan HUD snapshots after focus changes during GPU readback instead of acknowledging an image that was never displayed.
+- Keep cached HUD targets when fullscreen focus/minimize notifications report unchanged framebuffer dimensions and GUI scale.
+- Do not treat obtaining an unused redirect context (such as a closed F3 overlay) as an empty HUD extraction that erases other cached HUD elements. Track F3 visibility transitions explicitly.
 
 ## v1.1.3 (Unreleased — OBS acceptance testing required)
 

@@ -27,6 +27,8 @@ class CaptureExcludedWindowTest {
         try (var window = new CaptureExcludedWindow(com.sun.jna.Pointer.nativeValue(owner))) {
             assertEquals(CaptureExcludedWindow.EXCLUDED_FROM_CAPTURE, window.captureAffinity());
             assertFalse(window.canDisplay());
+            assertFalse(window.display(ByteBuffer.allocate(16), 2, 2, 0, 0),
+                "An invisible owner must not acknowledge a frame that the presenter would stop retrying");
             window.upload(ByteBuffer.allocate(16), 2, 2);
             window.upload(ByteBuffer.allocate(32), 4, 2);
             window.hide();

@@ -19,8 +19,11 @@ final class WindowOverlayPresenter implements AutoCloseable {
     private final CaptureExcludedWindow window;
     private RenderTarget composed;
     private GpuBuffer readback;
-    private boolean pending, closed, hadHitboxes;
+    private boolean pending, closed, hadHitboxes, ownerVisible;
     private long generation, lastGuiRevision = -1, nextReadback;
+    private long nextVisibilityCheck;
+    // Inspected by the isolated runtime probe; never logged with private screen contents.
+    private long completedReadbacks, readbackBytes;
 
     WindowOverlayPresenter() {
         window = new CaptureExcludedWindow(GLFWNativeWin32.glfwGetWin32Window(
@@ -28,60 +31,87 @@ final class WindowOverlayPresenter implements AutoCloseable {
     }
 
     void invalidate() {
-        generation++;
-        lastGuiRevision = -1;
+        refresh();
         window.hide();
     }
 
-    void present(RenderTarget gui, long revision, RenderTarget hitboxes, BooleanSupplier stillCurrent) {
+    void refresh() {
+        generation++;
+        lastGuiRevision = -1;
+    }
+
+    boolean canAcceptGui(long now) {
+        return !closed && !pending && now >= nextReadback;
+    }
+
+    void present(RenderTarget gui, OverlayRegion guiRegion, long revision, RenderTarget hitboxes, BooleanSupplier stillCurrent) {
         if (closed) return;
         if (gui == null && hitboxes == null) {
             invalidate();
             hadHitboxes = false;
             return;
         }
-        if (!window.canDisplay()) {
-            invalidate();
-            return;
+        long now = System.nanoTime();
+        if (now >= nextVisibilityCheck) {
+            nextVisibilityCheck = now + 16_666_667;
+            ownerVisible = window.canDisplay();
+            if (!ownerVisible) invalidate();
         }
-        if (hadHitboxes && hitboxes == null) invalidate();
+        if (!ownerVisible) return;
+        if (hadHitboxes && hitboxes == null) refresh();
         hadHitboxes = hitboxes != null;
-        if (pending || (hitboxes == null && revision == lastGuiRevision) || System.nanoTime() < nextReadback) return;
+        if (pending || (hitboxes == null && revision == lastGuiRevision) || now < nextReadback) return;
         var mc = Minecraft.getInstance();
         int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
-        int size = OverlayPixels.byteSize(width, height);
-        if (composed == null) {
-            composed = new TextureTarget("StreamShield Vulkan private window", width, height, false, GpuFormat.RGBA8_UNORM);
-        } else if (composed.width != width || composed.height != height) {
-            composed.resize(width, height);
+        // Most frames contain only a GUI layer: read that target directly, without another full-screen pass.
+        RenderTarget source = gui != null ? gui : hitboxes;
+        OverlayRegion region = hitboxes == null ? guiRegion : OverlayRegion.full(width, height);
+        if ((gui != null && hitboxes != null) || source.width != width || source.height != height) {
+            if (composed == null) {
+                composed = new TextureTarget("StreamShield Vulkan private window", width, height, false, GpuFormat.RGBA8_UNORM);
+            } else if (composed.width != width || composed.height != height) {
+                composed.resize(width, height);
+            }
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(composed.getColorTexture(), new org.joml.Vector4f(0));
+            if (hitboxes != null) composite(hitboxes);
+            if (gui != null) composite(gui);
+            source = composed;
         }
-        if (readback == null || readback.size() != size) {
+        int size = OverlayPixels.byteSize(region.width(), region.height());
+        // Retain capacity across TAB size changes rather than allocate a new GPU buffer each toggle.
+        if (readback == null || readback.size() < size) {
             if (readback != null) readback.close();
             readback = RenderSystem.getDevice().createBuffer(() -> "StreamShield private readback",
                 GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
         }
         var encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.clearColorTexture(composed.getColorTexture(), new org.joml.Vector4f(0));
-        if (hitboxes != null) composite(hitboxes);
-        if (gui != null) composite(gui);
         long ticket = generation;
         GpuBuffer buffer = readback;
         pending = true;
         // At most one asynchronous readback, capped at 60 Hz, without an explicit fence wait.
-        nextReadback = System.nanoTime() + 16_666_667;
-        encoder.copyTextureToBuffer(composed.getColorTexture(), buffer, 0, () -> {
+        nextReadback = now + 16_666_667;
+        readbackBytes += size;
+        encoder.copyTextureToBuffer(source.getColorTexture(), buffer, 0, () -> {
             pending = false;
             if (closed || ticket != generation || !stillCurrent.getAsBoolean()
                     || width != mc.getWindow().getWidth() || height != mc.getWindow().getHeight()) return;
             try (var mapped = buffer.map(true, false)) {
-                window.display(mapped.data(), width, height);
-                lastGuiRevision = revision;
+                if (window.display(mapped.data(), region.width(), region.height(), region.x(), region.y())) {
+                    completedReadbacks++;
+                    lastGuiRevision = revision;
+                } else {
+                    // Focus may change between scheduling the copy and retiring its callback.
+                    // A cached/one-shot HUD must be retried when the owner becomes visible again.
+                    ownerVisible = false;
+                    refresh();
+                }
             } catch (RuntimeException | LinkageError error) {
                 invalidate();
                 LiveHider.reportOverlayFailure("PRIVATE_WINDOW_FAILED");
             }
-        }, 0);
-        encoder.submit();
+        }, 0, region.x(), region.textureY(height), region.width(), region.height());
+        // The normal game presentation submits this work and retires the readback callback.
+        // An extra submit here rotates Vulkan's command pools and can wait for older submissions.
     }
 
     private void composite(RenderTarget source) {

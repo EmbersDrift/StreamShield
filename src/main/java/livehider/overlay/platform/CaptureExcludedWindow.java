@@ -26,11 +26,19 @@ public final class CaptureExcludedWindow implements AutoCloseable {
     };
     private final WndClass definition = new WndClass();
     private Pointer window, memoryDc, bitmap, previousBitmap, pixels;
+    private ByteBuffer dibPixels;
+    private final Message message = new Message();
+    private final Point origin = new Point(), sourceOrigin = new Point();
+    private final Size dimensions = new Size();
+    private final Blend blend = new Blend();
     private int width, height;
-    private boolean registered, closed;
+    private int offsetX, offsetY, windowX = Integer.MIN_VALUE, windowY = Integer.MIN_VALUE;
+    private boolean registered, closed, shown;
 
     public CaptureExcludedWindow(long ownerHandle) {
         owner = Pointer.createConstant(ownerHandle);
+        blend.SourceConstantAlpha = (byte) 255;
+        blend.AlphaFormat = 1; // AC_SRC_ALPHA: RGB is already premultiplied.
         definition.cbSize = definition.size();
         definition.lpfnWndProc = procedure;
         definition.hInstance = Kernel.INSTANCE.GetModuleHandleW(null);
@@ -63,27 +71,42 @@ public final class CaptureExcludedWindow implements AutoCloseable {
         boolean visible = !closed && User32.INSTANCE.IsWindowVisible(owner)
             && !User32.INSTANCE.IsIconic(owner) && owner.equals(User32.INSTANCE.GetForegroundWindow());
         if (!visible) hide();
-        else if (window != null) {
-            Point origin = new Point();
-            if (!User32.INSTANCE.ClientToScreen(owner, origin)
-                    || !User32.INSTANCE.SetWindowPos(window, null, origin.x, origin.y, 0, 0, 1 | 4 | 16)) fail();
+        else if (window != null && shown) {
+            locate();
+            if (origin.x != windowX || origin.y != windowY) {
+                if (!User32.INSTANCE.SetWindowPos(window, null, origin.x, origin.y, 0, 0, 1 | 4 | 16)) fail();
+                windowX = origin.x; windowY = origin.y;
+            }
         }
         return visible;
     }
 
-    public void hide() { if (window != null) User32.INSTANCE.ShowWindow(window, 0); }
+    public void hide() {
+        if (window != null && shown) User32.INSTANCE.ShowWindow(window, 0);
+        shown = false;
+    }
 
     public void display(ByteBuffer rgba, int imageWidth, int imageHeight) {
-        if (!canDisplay()) return;
+        display(rgba, imageWidth, imageHeight, 0, 0);
+    }
+
+    public boolean display(ByteBuffer rgba, int imageWidth, int imageHeight, int x, int y) {
+        if (!canDisplay()) return false;
+        offsetX = x; offsetY = y;
         upload(rgba, imageWidth, imageHeight);
-        User32.INSTANCE.ShowWindow(window, 4); // SW_SHOWNOACTIVATE
+        if (!shown) {
+            User32.INSTANCE.ShowWindow(window, 4); // SW_SHOWNOACTIVATE, once per visibility transition.
+            shown = true;
+        }
+        return true;
     }
 
     /** Updates the DIB while hidden too, allowing native regression checks without visible windows. */
     void upload(ByteBuffer rgba, int imageWidth, int imageHeight) {
         if (closed) throw new IllegalStateException("Private window is closed");
         int size = OverlayPixels.byteSize(imageWidth, imageHeight);
-        if (width != imageWidth || height != imageHeight) {
+        boolean resized = width != imageWidth || height != imageHeight;
+        if (resized) {
             releaseBitmap();
             BitmapInfo info = new BitmapInfo();
             info.header.biSize = info.header.size();
@@ -102,25 +125,28 @@ public final class CaptureExcludedWindow implements AutoCloseable {
                 previousBitmap = Gdi.INSTANCE.SelectObject(memoryDc, bitmap);
                 width = imageWidth;
                 height = imageHeight;
+                dibPixels = pixels.getByteBuffer(0, size);
             } finally {
                 User32.INSTANCE.ReleaseDC(null, screen);
             }
         }
-        OverlayPixels.rgbaToBgra(rgba, pixels.getByteBuffer(0, size), width, height);
-        Point origin = new Point();
-        if (!User32.INSTANCE.ClientToScreen(owner, origin)) fail();
-        Size dimensions = new Size();
+        boolean changed = OverlayPixels.rgbaToBgraIfChanged(rgba, dibPixels, width, height);
+        locate();
+        if (!resized && !changed && origin.x == windowX && origin.y == windowY) return;
         dimensions.cx = width; dimensions.cy = height;
-        Blend blend = new Blend();
-        blend.SourceConstantAlpha = (byte) 255;
-        blend.AlphaFormat = 1; // AC_SRC_ALPHA: RGB is already premultiplied.
         if (!User32.INSTANCE.UpdateLayeredWindow(window, null, origin, dimensions,
-                memoryDc, new Point(), 0, blend, 2)) fail();
+                memoryDc, sourceOrigin, 0, blend, 2)) fail();
+        windowX = origin.x; windowY = origin.y;
+    }
+
+    private void locate() {
+        origin.x = origin.y = 0;
+        if (!User32.INSTANCE.ClientToScreen(owner, origin)) fail();
+        origin.x += offsetX; origin.y += offsetY;
     }
 
     private void pump() {
         if (window == null) return;
-        Message message = new Message();
         while (User32.INSTANCE.PeekMessageW(message, window, 0, 0, 1)) {
             User32.INSTANCE.TranslateMessage(message);
             User32.INSTANCE.DispatchMessageW(message);
@@ -132,6 +158,7 @@ public final class CaptureExcludedWindow implements AutoCloseable {
         if (bitmap != null) Gdi.INSTANCE.DeleteObject(bitmap);
         if (memoryDc != null) Gdi.INSTANCE.DeleteDC(memoryDc);
         memoryDc = bitmap = previousBitmap = pixels = null;
+        dibPixels = null;
         width = height = 0;
     }
 

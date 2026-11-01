@@ -54,7 +54,7 @@ startup = subprocess.STARTUPINFO()
 startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 startup.wShowWindow = 0
 exe = obs / 'bin/64bit/obs64.exe'
-process = subprocess.Popen([str(exe), '--portable', '--minimize-to-tray', '--disable-updater', '--disable-shutdown-check'],
+process = subprocess.Popen([str(exe), '--portable', '--multi', '--minimize-to-tray', '--disable-updater', '--disable-shutdown-check'],
     cwd=exe.parent, startupinfo=startup)
 (base / 'obs-probe.pid').write_text(str(process.pid))
 print('Isolated portable OBS started. Run the fixture and tools/obs_capture_probe.py; no recording is started.')

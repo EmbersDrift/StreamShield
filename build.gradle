@@ -100,9 +100,12 @@ tasks.register('overlaySmokeJar', Jar) {
     destinationDirectory = layout.buildDirectory.dir('smoke-fixture')
 }
 tasks.register('overlaySmoke', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    // A runtime assertion needs a fresh client, even if its jar and run directory are unchanged.
+    outputs.upToDateWhen { false }
     def backend = providers.gradleProperty('smokeBackend').getOrElse('opengl')
     def label = providers.gradleProperty('smokeLabel').getOrElse(backend)
-    mods.from(tasks.named('jar').flatMap { it.archiveFile })
+    if (providers.gradleProperty('smokeJar').isPresent()) mods.setFrom(file(providers.gradleProperty('smokeJar').get()))
+    else mods.setFrom(tasks.named('jar').flatMap { it.archiveFile })
     mods.from(tasks.named('overlaySmokeJar').flatMap { it.archiveFile })
     mods.from(configurations.productionSmokeMods)
     if (providers.gradleProperty('smokeMods').isPresent()) {
@@ -110,11 +113,23 @@ tasks.register('overlaySmoke', net.fabricmc.loom.task.prod.ClientProductionRunTa
     }
     runDir = layout.buildDirectory.dir("overlay-smoke-${label}")
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
-    jvmArgs.addAll('-Xmx2G', '-Dstreamshield.smoke=true', '-Dstreamshield.smoke.hold=' + providers.gradleProperty('smokeHold').getOrElse('false'))
-    programArgs.addAll('--username', 'StreamShieldTest', '--accessToken', '0', '--width', '854', '--height', '480',
+    jvmArgs.addAll('-Xmx2G', '-Dstreamshield.smoke=true',
+        '-Dstreamshield.smoke.benchmark=' + providers.gradleProperty('smokeBenchmark').getOrElse('false'),
+        '-Dstreamshield.smoke.width=' + providers.gradleProperty('smokeWidth').getOrElse('854'),
+        '-Dstreamshield.smoke.height=' + providers.gradleProperty('smokeHeight').getOrElse('480'),
+        '-Dstreamshield.smoke.fullscreen=' + providers.gradleProperty('smokeFullscreen').getOrElse('false'),
+        '-Dstreamshield.smoke.hold=' + providers.gradleProperty('smokeHold').getOrElse('false'))
+    programArgs.addAll('--username', 'StreamShieldTest', '--accessToken', '0',
+        '--width', providers.gradleProperty('smokeWidth').getOrElse('854'),
+        '--height', providers.gradleProperty('smokeHeight').getOrElse('480'),
         '--graphicsBackend', backend)
+    if (providers.gradleProperty('smokeFullscreen').getOrElse('false').toBoolean()) {
+        programArgs.addAll('--fullscreen', '--fullscreenWidth', providers.gradleProperty('smokeWidth').getOrElse('1920'),
+            '--fullscreenHeight', providers.gradleProperty('smokeHeight').getOrElse('1080'))
+    }
     doFirst {
         runDir.get().file('result.json').asFile.delete()
+        runDir.get().file('obs-result.json').asFile.delete()
         runDir.get().file('ready.json').asFile.delete()
         runDir.get().file('continue').asFile.delete()
         runDir.get().file('protected-ready.json').asFile.delete()

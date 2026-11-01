@@ -53,11 +53,6 @@ public abstract class GameRendererMixin {
                 String lang = mc.getLanguageManager().getSelected();
                 String label = (lang != null && lang.startsWith("zh")) ? "屏幕测试" : "Screen Test";
                 overlayGraphics.text(mc.font, label, 2, 2, 0xFFFFFFFF, true);
-                OverlayRenderer renderer = LiveHider.getRenderer();
-                if (renderer != null) {
-                    renderer.beginDraw();
-                    renderer.endDraw();
-                }
             } catch (Exception ignored) {
             }
         }
@@ -76,7 +71,7 @@ public abstract class GameRendererMixin {
             clearProtectedCapture();
             if (privacyRoute == livehider.overlay.PrivacyCapturePolicy.Route.PRIVATE_OVERLAY) {
                 OverlayRenderer renderer = LiveHider.getRenderer();
-                renderer.beginDraw();
+                renderer.beginDraw(true);
                 try {
                     original.call(instance);
                 } catch (RuntimeException | LinkageError error) {
