@@ -1,13 +1,14 @@
 package livehider.overlay;
 
 import com.mojang.blaze3d.pipeline.BlendFunction;
+import com.mojang.blaze3d.pipeline.BindGroupLayout;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline.Snippet;
 import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat.Mode;
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.PrimitiveTopology;
 import java.util.Optional;
 import livehider.mixin.accessor.RenderPipelinesAccessor;
 import net.minecraft.resources.Identifier;
@@ -22,12 +23,12 @@ public final class OverlayPipelines {
             .withLocation(Identifier.fromNamespaceAndPath("live_hider", "pipeline/overlay_composite"))
             .withVertexShader("core/screenquad")
             .withFragmentShader(Identifier.fromNamespaceAndPath("live_hider", "core/overlay"))
-            .withSampler("InSampler")
+            .withBindGroupLayout(BindGroupLayout.builder().withSampler("InSampler").build())
             // 26.1 replaced the old blend/depth/color-write builder calls with state records.
-            .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_COLOR))
+            .withColorTargetState(new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_COLOR))
             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
             .withCull(false)
-            .withVertexFormat(DefaultVertexFormat.EMPTY, Mode.TRIANGLES)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
             .build();
 
     /** Registers the pipeline on Fabric, which has no loader event for this. */

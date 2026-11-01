@@ -20,7 +20,7 @@ public class PrivateScreenTextMixin {
         at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private Component privateContainerTitle(Component text) {
         var config = LiveHiderConfig.get();
-        var screen = Minecraft.getInstance().screen;
+        var screen = Minecraft.getInstance().gui.screen();
         return config != null && config.redactContainerTitles && screen instanceof AbstractContainerScreen<?>
             && text == screen.getTitle() ? SafeText.rewrite(text) : text;
     }
@@ -28,7 +28,7 @@ public class PrivateScreenTextMixin {
         at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private FormattedCharSequence privateBookText(FormattedCharSequence text) {
         var config = LiveHiderConfig.get();
-        if (config == null || !config.redactBooks || !(Minecraft.getInstance().screen instanceof BookViewScreen)) return text;
+        if (config == null || !config.redactBooks || !(Minecraft.getInstance().gui.screen() instanceof BookViewScreen)) return text;
         var root = Component.empty();
         Style[] previous = {null};
         StringBuilder run = new StringBuilder();

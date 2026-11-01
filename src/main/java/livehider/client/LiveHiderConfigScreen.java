@@ -34,7 +34,7 @@ public final class LiveHiderConfigScreen {
     private static void reopen() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         if (mc != null) {
-            mc.setScreen(create(parentScreen));
+            mc.gui.setScreen(create(parentScreen));
         }
     }
 
@@ -69,12 +69,12 @@ public final class LiveHiderConfigScreen {
             activeConfigScreen.saveAll(false);
         }
         net.minecraft.client.Minecraft.getInstance()
-            .setScreen(LiveHiderPreflightScreen.create(create(parentScreen)));
+            .gui.setScreen(LiveHiderPreflightScreen.create(create(parentScreen)));
     }
 
     private static void openPrivacyTools() {
         if (activeConfigScreen != null) activeConfigScreen.saveAll(false);
-        net.minecraft.client.Minecraft.getInstance().setScreen(PrivacyToolsScreen.create(create(parentScreen)));
+        net.minecraft.client.Minecraft.getInstance().gui.setScreen(PrivacyToolsScreen.create(create(parentScreen)));
     }
 
     /** Extract the last path segment (after the final '.') from a component id, e.g. "live_hider.live_hider.debug_menu" -> "debug_menu". */

@@ -24,9 +24,9 @@ public final class PrivacyToolsScreen {
         rules.addEntry(new LiveStatusEntry(t("status"), status::get));
         var snapshot = ScoreboardSamples.snapshot();
         if (snapshot.isEmpty()) rules.addEntry(entries.startTextDescription(t("empty")).build());
-        rules.addEntry(new ActionButtonEntry(t("refresh"), t("refresh"), () -> Minecraft.getInstance().setScreen(create(parent))));
+        rules.addEntry(new ActionButtonEntry(t("refresh"), t("refresh"), () -> Minecraft.getInstance().gui.setScreen(create(parent))));
         rules.addEntry(new ActionButtonEntry(t("clear"), t("clear"), () -> {
-            ScoreboardSamples.clear(); Minecraft.getInstance().setScreen(create(parent));
+            ScoreboardSamples.clear(); Minecraft.getInstance().gui.setScreen(create(parent));
         }));
         int index = 0;
         for (var sample : snapshot) {
@@ -62,7 +62,7 @@ public final class PrivacyToolsScreen {
             LiveHiderConfig.get().redactItemTooltips ? SafeText.rewrite(example) : example,
             LiveHiderConfig.get().redactContainerTitles ? SafeText.rewrite(example) : example,
             LiveHiderConfig.get().redactBooks ? SafeText.rewrite(example) : example)));
-        checks.addEntry(new ActionButtonEntry(t("preflight"), t("preflight"), () -> Minecraft.getInstance().setScreen(LiveHiderPreflightScreen.create(create(parent)))));
+        checks.addEntry(new ActionButtonEntry(t("preflight"), t("preflight"), () -> Minecraft.getInstance().gui.setScreen(LiveHiderPreflightScreen.create(create(parent)))));
         var presets = builder.getOrCreateCategory(t("presets"));
         presets.addEntry(entries.startTextDescription(t("presets_hint")).build());
         presets.addEntry(new LiveStatusEntry(t("profile_status"), () -> t(PrivacyPresets.hasFailure()
@@ -75,20 +75,20 @@ public final class PrivacyToolsScreen {
         return builder.build();
     }
     private static void confirm(Screen parent, boolean export, AtomicReference<Component> status) {
-        Screen returnTo = Minecraft.getInstance().screen;
-        Minecraft.getInstance().setScreen(new ConfirmScreen(yes -> {
+        Screen returnTo = Minecraft.getInstance().gui.screen();
+        Minecraft.getInstance().gui.setScreen(new ConfirmScreen(yes -> {
             if (yes) {
                 try {
                     if (export) PrivacyPresets.exportPreset(); else PrivacyPresets.importPreset();
                     status.set(t("transfer_ok"));
                     if (!export) {
                         // Rebuild parent widgets, otherwise their stale values could undo the import.
-                        Minecraft.getInstance().setScreen(create(LiveHiderConfigScreen.create(null)));
+                        Minecraft.getInstance().gui.setScreen(create(LiveHiderConfigScreen.create(null)));
                         return;
                     }
                 } catch (Exception error) { status.set(t("transfer_failed")); }
             }
-            Minecraft.getInstance().setScreen(returnTo);
+            Minecraft.getInstance().gui.setScreen(returnTo);
         }, t(export ? "export" : "import"), t("transfer_warning")));
     }
 }

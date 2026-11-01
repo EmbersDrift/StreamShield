@@ -1,8 +1,6 @@
 package livehider.mixin.accessor;
 
 import net.minecraft.client.gui.render.GuiRenderer;
-import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.MultiBufferSource.BufferSource;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -13,12 +11,6 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  */
 @Mixin(GuiRenderer.class)
 public interface GuiRendererAccessor {
-    @Accessor("bufferSource")
-    BufferSource getBufferSource();
-
-    @Accessor("submitNodeCollector")
-    SubmitNodeCollector getSubmitNodeCollector();
-
     @Accessor("featureRenderDispatcher")
     FeatureRenderDispatcher getFeatureRenderDispatcher();
 

@@ -2,7 +2,6 @@ package livehider.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import java.util.Objects;
 import livehider.LiveHider;
@@ -16,6 +15,7 @@ import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.At.Shift;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -27,18 +27,30 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+    @Shadow @Final private Minecraft minecraft;
     @Inject(
         method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V", shift = Shift.BEFORE)
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = Shift.BEFORE)
     )
     private void renderTestIcon(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
+        if (LiveHider.getIsInitialized()) {
+            GuiGraphicsExtractor overlayGraphics = LiveHider.getAPI().getOverlayGuiGraphics();
+            if (overlayGraphics != null && ((GuiGraphicsAccessor) overlayGraphics).getPendingCursor() != CursorType.DEFAULT) {
+                overlayGraphics.applyCursor(this.minecraft.getWindow());
+            }
+        }
         if (LiveHiderConfig.get().showTestIcon && LiveHider.getIsInitialized()) {
             try {
                 GuiGraphicsExtractor overlayGraphics = Objects.requireNonNull(LiveHider.getRenderer()).getGuiGraphics();
-                Minecraft mc = this.getMinecraft();
+                Minecraft mc = this.minecraft;
                 String lang = mc.getLanguageManager().getSelected();
                 String label = (lang != null && lang.startsWith("zh")) ? "屏幕测试" : "Screen Test";
                 overlayGraphics.text(mc.font, label, 2, 2, 0xFFFFFFFF, true);
+                OverlayRenderer renderer = LiveHider.getRenderer();
+                if (renderer != null) {
+                    renderer.beginDraw();
+                    renderer.endDraw();
+                }
             } catch (Exception ignored) {
             }
         }
@@ -46,9 +58,9 @@ public abstract class GameRendererMixin {
 
     @WrapOperation(
         method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;)V")
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V")
     )
-    private void wrapGuiRendering(GuiRenderer instance, GpuBufferSlice fogBuffer, Operation<Void> original) {
+    private void wrapGuiRendering(GuiRenderer instance, Operation<Void> original) {
         // Preserve other mods' wrappers and invoke the normal GUI render chain exactly once.
         boolean shield = livehider.client.PrivacyShield.active();
         var privacyRoute = livehider.overlay.PrivacyCapturePolicy.route(shield, LiveHider.getIsInitialized(),
@@ -59,7 +71,7 @@ public abstract class GameRendererMixin {
                 OverlayRenderer renderer = LiveHider.getRenderer();
                 renderer.beginDraw();
                 try {
-                    original.call(instance, fogBuffer);
+                    original.call(instance);
                 } catch (RuntimeException | LinkageError error) {
                     LiveHider.reportOverlayFailure("PRIVATE_GUI_FAILED");
                 } finally {
@@ -68,19 +80,20 @@ public abstract class GameRendererMixin {
                 }
             } else if (privacyRoute == livehider.overlay.PrivacyCapturePolicy.Route.SAFE_RECOVERY) {
                 // Only a fixed, non-sensitive recovery dialog may draw to the capture target.
-                original.call(instance, fogBuffer);
+                original.call(instance);
             }
         } else {
-            original.call(instance, fogBuffer);
+            original.call(instance);
         }
         if (LiveHider.getIsInitialized()) {
             OverlayRenderer overlayRenderer = LiveHider.getRenderer();
             assert overlayRenderer != null;
+            if (!overlayRenderer.shouldRenderGui()) return;
             try {
                 GuiRenderer custom = overlayRenderer.getOverlayGuiRenderer(instance);
                 overlayRenderer.beginDraw();
                 try {
-                    custom.render(fogBuffer);
+                    custom.render();
                 } finally {
                     overlayRenderer.endDraw();
                 }
@@ -90,26 +103,11 @@ public abstract class GameRendererMixin {
         }
     }
 
-    @Shadow
-    public abstract Minecraft getMinecraft();
-
     private void clearProtectedCapture() {
-        var target = getMinecraft().getMainRenderTarget();
+        var target = minecraft.gameRenderer.mainRenderTarget();
         if (target.getColorTexture() != null)
             com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
-                .clearColorTexture(target.getColorTexture(), 0xff101018);
+                .clearColorTexture(target.getColorTexture(), new org.joml.Vector4f(16 / 255f, 16 / 255f, 24 / 255f, 1));
     }
 
-    @Inject(
-        method = "extractGui(Lnet/minecraft/client/DeltaTracker;ZZ)V",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;applyCursor(Lcom/mojang/blaze3d/platform/Window;)V", shift = Shift.AFTER)
-    )
-    private void fixCursor(DeltaTracker deltaTracker, boolean renderLevel, boolean extractGuiArg, CallbackInfo ci) {
-        if (LiveHider.getIsInitialized()) {
-            GuiGraphicsExtractor guiGraphics = LiveHider.getAPI().getOverlayGuiGraphics();
-            if (((GuiGraphicsAccessor) guiGraphics).getPendingCursor() != CursorType.DEFAULT) {
-                guiGraphics.applyCursor(this.getMinecraft().getWindow());
-            }
-        }
-    }
 }

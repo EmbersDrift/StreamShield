@@ -117,7 +117,7 @@ public final class PrivacyPresets {
         if (java.util.Objects.equals(wanted, activeServer)) return;
         if (failurePending && java.util.Objects.equals(wanted, failedServer)) return;
         // Never replace unsaved fields while any protected configuration dialog is open.
-        if (!finishing && mc.screen != null && (PrivacyShield.active() || LiveHiderConfigScreen.isActiveConfigScreen(mc.screen))) return;
+        if (!finishing && mc.gui.screen() != null && (PrivacyShield.active() || LiveHiderConfigScreen.isActiveConfigScreen(mc.gui.screen()))) return;
         try {
             saveActive();
             if (baseline != null) apply(baseline);

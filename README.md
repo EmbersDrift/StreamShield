@@ -2,7 +2,9 @@
 
 # StreamShield
 
-A **Minecraft (Fabric, 26.1.2) client mod** that keeps your stream safe. It anonymizes player names, normalizes item names, rewrites scoreboard/keyword content, obfuscates skins, and provides an OBS overlay layer so sensitive HUD info never leaks to your stream.
+A **Minecraft (Fabric, 26.2) client mod** that keeps your stream safe. It anonymizes player names, normalizes item names, rewrites scoreboard/keyword content, obfuscates skins, and provides an OBS overlay layer for sensitive HUD information.
+
+This directory is the local 26.2 port used by Embers Client. The sibling `D:/Program/Live Hider` source remains untouched. The port compiles, passes its Java tests, and initializes in a Fabric 26.2 development client. Empty overlay frames are skipped to avoid unnecessary GPU composite passes. OBS capture behavior still needs a real capture check before streaming. Configuration UI protection defaults to off until that check is complete.
 
 ## Features
 
@@ -29,7 +31,7 @@ A **Minecraft (Fabric, 26.1.2) client mod** that keeps your stream safe. It anon
 
 ## Requirements
 
-- Minecraft **26.1.2** (Fabric loader) + Java **25**
+- Minecraft **26.2** (Fabric loader) + Java **25**
 - Fabric API, Architectury, Cloth Config (see [`fabric.mod.json`](src/main/resources/fabric.mod.json))
 
 ## Build
@@ -40,7 +42,7 @@ Requires JDK 25+ (Java 26 works).
 gradlew.bat build
 ```
 
-The jar is output to `build/libs/[26.1.2]StreamShield-1.1.1.jar`.
+The jar is output to `build/libs/[26.2]StreamShield-1.1.3+26.2-fabric.jar`.
 
 ## CI / Releases
 

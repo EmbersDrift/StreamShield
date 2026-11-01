@@ -20,7 +20,7 @@ public final class PrivacyShield {
         if (LiveHiderConfig.get().protectConfigUi && OverlayHook.isPlatformSupported()) arm();
     }
     public static boolean safeDialogVisible() {
-        return safeDialog != null && Minecraft.getInstance().screen == safeDialog;
+        return safeDialog != null && Minecraft.getInstance().gui.screen() == safeDialog;
     }
     public static void toggleEmergency() {
         if (!active()) arm(); else confirmResume();
@@ -28,30 +28,30 @@ public final class PrivacyShield {
     public static void confirmResume() {
         safeDialog = new ConfirmScreen(confirmed -> {
             // Never reveal the previous private screen, even for one frame.
-            Minecraft.getInstance().setScreen(null);
+            Minecraft.getInstance().gui.setScreen(null);
             safeDialog = null;
             if (confirmed) {
                 requestResume();
             }
         }, t("resume"), t("resume_warning"));
-        Minecraft.getInstance().setScreen(safeDialog);
+        Minecraft.getInstance().gui.setScreen(safeDialog);
     }
     public static void checkAvailability() {
-        SESSION.nextFrame(Minecraft.getInstance().screen != resumeScreen);
+        SESSION.nextFrame(Minecraft.getInstance().gui.screen() != resumeScreen);
         if (!active() || SESSION.releasing() || LiveHider.getIsInitialized() || safeDialogVisible()) return;
         safeDialog = new ConfirmScreen(retry -> {
-            Minecraft.getInstance().setScreen(null);
+            Minecraft.getInstance().gui.setScreen(null);
             safeDialog = null;
             if (retry) LiveHider.retryOverlayInitialization(); else {
                 requestResume();
             }
         }, t("unavailable"), t("unavailable_hint"), t("retry"), t("close"));
-        Minecraft.getInstance().setScreen(safeDialog);
+        Minecraft.getInstance().gui.setScreen(safeDialog);
     }
     private static Component t(String key) { return Component.translatable("live_hider.shield." + key); }
     private static void requestResume() {
         // setScreen(null) becomes a fresh TitleScreen when no world is loaded.
-        resumeScreen = Minecraft.getInstance().screen;
+        resumeScreen = Minecraft.getInstance().gui.screen();
         PrivacyPresets.tickBeforeResume();
         if (!PrivacyPresets.hasFailure()) SESSION.requestResume();
     }

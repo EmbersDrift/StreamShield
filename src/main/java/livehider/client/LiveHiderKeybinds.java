@@ -35,7 +35,7 @@ public final class LiveHiderKeybinds {
             NameAnonymizer.setRevealInput(revealKey.isDown());
             while (emergencyKey.consumeClick()) PrivacyShield.toggleEmergency();
             while (configKey.consumeClick()) {
-                if (client.screen == null) client.setScreen(LiveHiderConfigScreen.create(null));
+                if (client.gui.screen() == null) client.gui.setScreen(LiveHiderConfigScreen.create(null));
             }
         });
     }

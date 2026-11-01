@@ -3,8 +3,6 @@ package livehider.mixin;
 import livehider.LiveHider;
 import livehider.overlay.OverlayRenderer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.client.gui.screens.Overlay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,11 +14,6 @@ public class MinecraftMixin {
     @Inject(method = "onResourceLoadFinished", at = @At("RETURN"))
     private void resourcesLoaded(CallbackInfo ci) {
         LiveHider.resourcesLoaded();
-    }
-
-    @Inject(method = "setOverlay", at = @At("HEAD"))
-    private void resourcesLoading(Overlay overlay, CallbackInfo ci) {
-        if (overlay instanceof LoadingOverlay) LiveHider.resourcesLoading();
     }
 
     @Inject(method = "resizeGui()V", at = @At("RETURN"))

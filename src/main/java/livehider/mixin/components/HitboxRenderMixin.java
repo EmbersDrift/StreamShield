@@ -1,27 +1,29 @@
 package livehider.mixin.components;
 
-import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.mojang.blaze3d.vertex.PoseStack;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import livehider.LiveHider;
 import livehider.overlay.OverlayRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
-import org.joml.Matrix4fc;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
 
-@Mixin(DrawableGizmoPrimitives.class)
+@Mixin(LevelRenderer.class)
 public abstract class HitboxRenderMixin {
-    @WrapMethod(method = "render")
-    private void liveHider$draw(PoseStack pose, MultiBufferSource sharedBuffers, CameraRenderState camera,
-                                Matrix4fc modelView, Operation<Void> original) {
-        // All non-hitbox gizmos retain their original buffer, target and mod wrappers.
-        original.call(pose, sharedBuffers, camera, modelView);
+    @WrapOperation(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
+        target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeTranslucent()V"))
+    private void liveHider$draw(FeatureRenderDispatcher.PreparedFrame frame, Operation<Void> original,
+                                @Local(argsOnly = true) LevelRenderState state) {
+        // Submission happens before terrain draws in 26.2. Wait for the main world pass,
+        // while world depth and projection are still active (before the always-on-top clear).
+        original.call(frame);
         OverlayRenderer renderer = LiveHider.getRenderer();
         if (renderer == null) return;
         try {
-            renderer.getHitboxOverlay().render(pose, camera, modelView);
+            renderer.getHitboxOverlay().render(state.cameraRenderState);
         } catch (RuntimeException | LinkageError error) {
             LiveHider.reportOverlayFailure("HITBOX_RENDER_FAILED");
         }

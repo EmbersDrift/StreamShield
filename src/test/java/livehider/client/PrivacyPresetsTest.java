@@ -25,8 +25,8 @@ class PrivacyPresetsTest {
     @Test void importedSafetySwitchesAreIgnoredAndNullRulesNormalized() {
         var current = new LiveHiderConfig();
         var candidate = PrivacyPresets.candidate(current, JsonParser.parseString(
-            "{\"protectConfigUi\":false,\"scoreboardDiagnostics\":true,\"scoreboardRules\":null,\"redactBooks\":true}").getAsJsonObject());
-        assertTrue(candidate.protectConfigUi);
+            "{\"protectConfigUi\":true,\"scoreboardDiagnostics\":true,\"scoreboardRules\":null,\"redactBooks\":true}").getAsJsonObject());
+        assertEquals(current.protectConfigUi, candidate.protectConfigUi);
         assertFalse(candidate.scoreboardDiagnostics);
         assertTrue(candidate.redactBooks);
         assertTrue(candidate.scoreboardRules.isEmpty());

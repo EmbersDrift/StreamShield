@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Render redirected hitboxes during the world draw pass with current scene depth, preventing through-wall outlines in the 26.2 port, including Lunar custom hitbox styles. Keep hitbox feature buffers separate from world and held-item rendering.
+- Keep redirected HUD overlays visible between cached HUD updates, preventing TAB and unfocused chat from flashing in clients that skip HUD extraction on some frames.
+- Clear retained overlay pixels on real empty HUD updates, screen/world changes, TAB visibility changes, F1 and resizing; present overlays only on the game's render thread and OpenGL context.
+
 ## v1.1.3 (Unreleased — OBS acceptance testing required)
 
 ### Added

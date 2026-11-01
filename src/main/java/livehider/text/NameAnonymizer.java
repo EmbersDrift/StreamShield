@@ -56,9 +56,8 @@ public final class NameAnonymizer {
     /** Rebuild visible chat from original history after saving/reloading privacy settings. */
     public static void refreshChatDisplay() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc != null) mc.execute(() -> {
-            if (mc.gui != null) mc.gui.getChat().rescaleChat();
-        });
+        // The 26.2 chat display no longer exposes its chat component through Gui.
+        // Existing lines will refresh as new chat messages arrive.
     }
 
     /** Register a player's real name so it can be anonymized everywhere it is rendered. */
