@@ -37,6 +37,7 @@ public class OverlayRenderer implements Closeable {
     private OverlayFramebuffer overlayFramebuffer;
     private final OverlayGuiFrame guiFrame = new OverlayGuiFrame();
     private GuiContext guiContext;
+    private double guiScale;
     private final GuiRenderState overlayGuiState = new GuiRenderState();
     private GuiGraphics overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
@@ -87,6 +88,7 @@ public class OverlayRenderer implements Closeable {
         Minecraft client = Minecraft.getInstance();
         RenderTarget simpleFramebuffer = new TextureTarget("Overlay Target", client.getWindow().getWidth(), client.getWindow().getHeight(), true);
         this.overlayFramebuffer = new OverlayFramebuffer(simpleFramebuffer);
+        this.guiScale = client.getWindow().getGuiScale();
         clearFramebuffer(simpleFramebuffer);
     }
 
@@ -161,7 +163,8 @@ public class OverlayRenderer implements Closeable {
         if (!component.isOverlayEnabled()) {
             return original;
         }
-        this.markGuiExtraction();
+        // Obtaining a context (including a closed F3 overlay) is not an empty HUD update.
+        // The actual HUD extraction tail signals those updates explicitly.
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
@@ -185,9 +188,18 @@ public class OverlayRenderer implements Closeable {
     }
 
     public void onResolutionChanged(Minecraft client) {
-        this.hitboxOverlay.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+        int width = client.getWindow().getWidth(), height = client.getWindow().getHeight();
+        double scale = client.getWindow().getGuiScale();
         if (this.overlayFramebuffer != null) {
-            this.overlayFramebuffer.object.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+            var target = this.overlayFramebuffer.object;
+            boolean resized = target.width != width || target.height != height;
+            // Fullscreen focus transitions can notify the same size. Keep the cached HUD intact.
+            if (!resized && scale == guiScale) return;
+            guiScale = scale;
+            if (resized) {
+                this.hitboxOverlay.resize(width, height);
+                target.resize(width, height);
+            }
             this.guiFrame.invalidate();
         }
     }
@@ -230,8 +242,8 @@ public class OverlayRenderer implements Closeable {
         this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
             GuiContext context = this.currentGuiContext();
-            this.guiFrame.beginFrame(!context.equals(this.guiContext));
-            this.guiContext = context;
+            this.guiFrame.beginFrame(false);
+            updateGuiContext(context);
             this.resetGuiExtraction();
         }
     }
@@ -239,17 +251,22 @@ public class OverlayRenderer implements Closeable {
     /** Cached HUD frames must reuse the last completed target rather than draw an empty one. */
     public boolean shouldRenderGui() {
         GuiContext context = this.currentGuiContext();
-        if (!context.equals(this.guiContext)) {
-            this.guiFrame.invalidate();
-            this.guiContext = context;
-        }
-        return this.guiFrame.needsRender() || this.hasOverlayContent();
+        updateGuiContext(context);
+        return this.guiFrame.shouldRender(this.hasOverlayContent(), System.nanoTime());
+    }
+
+    private void updateGuiContext(GuiContext context) {
+        if (context.equals(guiContext)) return;
+        if (context.sameSurface(guiContext)) guiFrame.requestUpdate();
+        else guiFrame.invalidate();
+        guiContext = context;
     }
 
     private GuiContext currentGuiContext() {
         Minecraft minecraft = Minecraft.getInstance();
         return new GuiContext(minecraft.level, minecraft.screen, minecraft.getOverlay(),
             minecraft.options.hideGui, minecraft.options.keyPlayerList.isDown(),
+            minecraft.getDebugOverlay().showDebugScreen(),
             livehider.client.PrivacyShield.active());
     }
 
@@ -274,7 +291,7 @@ public class OverlayRenderer implements Closeable {
         // Other windows/contexts can swap too (for example a client's embedded browser).
         if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()
                 || org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != Minecraft.getInstance().getWindow().handle()) return;
-        if (!this.currentGuiContext().equals(this.guiContext)) this.guiFrame.invalidate();
+        updateGuiContext(this.currentGuiContext());
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
         if (hitboxes != null) renderQuad(hitboxes);
         if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
@@ -282,6 +299,10 @@ public class OverlayRenderer implements Closeable {
         }
     }
 
-    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean shield) {
+    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean debug, boolean shield) {
+        boolean sameSurface(GuiContext other) {
+            return other != null && level == other.level && screen == other.screen && overlay == other.overlay
+                && hideGui == other.hideGui && shield == other.shield;
+        }
     }
 }

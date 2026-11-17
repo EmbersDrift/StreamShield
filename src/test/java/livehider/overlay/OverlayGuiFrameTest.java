@@ -5,6 +5,49 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OverlayGuiFrameTest {
+    @Test void alternatingEmptyExtractionsKeepTheCompletedPanelVisible() {
+        var frame = completedFrame();
+        for (int i = 0; i < 30; i++) {
+            frame.beginFrame(false);
+            frame.extracted();
+            if (i % 2 == 0) {
+                assertTrue(frame.shouldRender(true, i * 10_000_000L));
+                frame.beginDraw(); frame.endDraw();
+            } else {
+                assertFalse(frame.shouldRender(false, i * 10_000_000L));
+                assertTrue(frame.canPresent());
+            }
+        }
+    }
+
+    @Test void sustainedEmptyHudClearsOnceInsteadOfDrawingEmptyTargetsEveryFrame() {
+        var frame = completedFrame();
+        frame.shouldRender(true, 0);
+        frame.beginFrame(false); frame.extracted();
+        assertFalse(frame.shouldRender(false, 10_000_000));
+        assertTrue(frame.shouldRender(false, 60_000_000));
+        frame.beginDraw(); frame.endDraw();
+        frame.beginFrame(false); frame.extracted();
+        assertFalse(frame.shouldRender(false, 70_000_000));
+    }
+
+    @Test void closingACachedPanelExpiresEvenWhenTheHostStopsExtractingEntirely() {
+        var frame = completedFrame();
+        frame.shouldRender(true, 0);
+        frame.requestUpdate();
+        frame.beginFrame(false);
+        assertFalse(frame.shouldRender(false, 10_000_000));
+        assertTrue(frame.canPresent());
+        frame.beginFrame(false);
+        assertTrue(frame.shouldRender(false, 70_000_000));
+        frame.beginDraw(); frame.endDraw();
+        frame.beginFrame(false);
+        assertFalse(frame.needsRender());
+        frame.invalidate();
+        assertFalse(frame.canPresent());
+        assertTrue(frame.shouldRender(false, 80_000_000));
+    }
+
     @Test
     void cachedHudFramesKeepTheCompletedTargetAvailableForEverySwap() {
         var frame = new OverlayGuiFrame();
