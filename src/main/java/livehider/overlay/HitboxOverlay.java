@@ -6,6 +6,7 @@ import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -13,15 +14,17 @@ import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 /**
- * Owns only F3+B geometry. Never flushes Minecraft's buffer source or item queues.
+ * Owns only F3+B and custom-hitbox geometry. Never flushes Minecraft's buffer source or item queues.
  * The target is composited at native swap time, separately from the main world target.
  */
 public final class HitboxOverlay implements AutoCloseable {
     private DrawableGizmoPrimitives pending = new DrawableGizmoPrimitives();
+    private SubmitNodeStorage customSubmissions = new SubmitNodeStorage();
     private RenderTarget target;
     private RenderBuffers renderBuffers;
     private FeatureRenderDispatcher dispatcher;
     private boolean pendingEmpty = true;
+    private boolean customEmpty = true;
     private boolean drawing;
     private boolean dirty;
 
@@ -30,17 +33,34 @@ public final class HitboxOverlay implements AutoCloseable {
         return pending;
     }
 
+    /** Isolated collector for third-party hitbox renderers (e.g. Custom Hitboxes / HitboxChanger). */
+    public SubmitNodeCollector customCollector() {
+        customEmpty = false;
+        return customSubmissions;
+    }
+
     public void beginFrame() {
-        pending = new DrawableGizmoPrimitives();
-        pendingEmpty = true;
+        if (!pendingEmpty) {
+            pending = new DrawableGizmoPrimitives();
+            pendingEmpty = true;
+        }
+        if (!customEmpty) {
+            customSubmissions = new SubmitNodeStorage();
+            customEmpty = true;
+        }
         dirty = false;
     }
 
     public void render(CameraRenderState camera) {
-        if (drawing || pendingEmpty) return;
+        if (drawing || (pendingEmpty && customEmpty)) return;
+        boolean hasVanilla = !pendingEmpty;
+        boolean hasCustom = !customEmpty;
         DrawableGizmoPrimitives geometry = pending;
+        SubmitNodeStorage custom = customSubmissions;
         pending = new DrawableGizmoPrimitives();
+        customSubmissions = new SubmitNodeStorage();
         pendingEmpty = true;
+        customEmpty = true;
         Minecraft mc = Minecraft.getInstance();
         if (!canPresent(mc)) {
             dirty = false;
@@ -72,14 +92,30 @@ public final class HitboxOverlay implements AutoCloseable {
         }
         // Both storage and dispatcher are isolated. The world's PreparedFrame is in use here;
         // reusing its dispatcher would reset its staged buffers or throw "already in use".
-        SubmitNodeStorage isolated = new SubmitNodeStorage();
         drawing = true;
         try (ScopedRenderState<TargetState> ignored = new ScopedRenderState<>(TargetState::current,
                 TargetState::apply, new TargetState(target.getColorTextureView(), target.getDepthTextureView()))) {
-            geometry.submit(isolated, camera, false);
-            dispatcher.renderAllFeatures(isolated);
+            if (hasVanilla) {
+                SubmitNodeStorage isolated = new SubmitNodeStorage();
+                geometry.submit(isolated, camera, false);
+                dispatcher.renderAllFeatures(isolated);
+            }
+            if (hasCustom) {
+                dispatcher.renderAllFeatures(custom);
+            }
             dirty = true;
         } finally {
+            // 26.2 moved frame finalisation out of FeatureRenderDispatcher into RenderBuffers:
+            // StagedVertexBuffer.upload() takes GpuBuffers from per-frame pools and only
+            // RenderBuffers.endFrame() fences and recycles them. Without this call every frame
+            // allocates fresh >=256 KB GPU buffers that are never freed (native leak).
+            if (renderBuffers != null) {
+                try {
+                    renderBuffers.endFrame();
+                } catch (RuntimeException ignored) {
+                    // A failed recycle must never take the world pass down with it.
+                }
+            }
             drawing = false;
         }
     }

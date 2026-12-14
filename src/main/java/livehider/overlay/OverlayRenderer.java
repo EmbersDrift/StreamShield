@@ -48,6 +48,10 @@ public class OverlayRenderer implements Closeable {
     private int compositeVao;
     private final OverlayBackend backend;
     private WindowOverlayPresenter windowPresenter;
+    // Reused per swap: allocating scratch buffers on every frame is avoidable churn.
+    private final java.nio.ByteBuffer colorMaskScratch = org.lwjgl.BufferUtils.createByteBuffer(4);
+    private final int[] viewportScratch = new int[4];
+    private boolean fallbackLogged;
 
     public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
 
@@ -183,9 +187,35 @@ public class OverlayRenderer implements Closeable {
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
-        GuiGraphicsExtractor guiGraphics = this.getGuiGraphics();
-        return guiGraphics != null ? guiGraphics
-            : LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+        if (canHostRedirectedHud()) {
+            return this.overlayGuiGraphics;
+        }
+        // Fail visible, never silent: a module drawn only into the private target disappears
+        // completely when that target stops being composited.
+        reportFallback();
+        return LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+    }
+
+    /**
+     * True while drawing into the private target actually reaches the screen. The target is only
+     * composited after a draw completes, so an overlay that has not finished a frame for a while
+     * (resize, lost context, failed render, wedged frame state) must not swallow HUD elements.
+     */
+    private boolean canHostRedirectedHud() {
+        if (closed || !LiveHider.getIsInitialized() || this.overlayFramebuffer == null || this.overlayGuiGraphics == null) {
+            return false;
+        }
+        if (this.guiFrame.canHostRedirectedHud(System.nanoTime())) {
+            fallbackLogged = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void reportFallback() {
+        if (fallbackLogged) return;
+        fallbackLogged = true;
+        LiveHider.LOGGER.warn("StreamShield overlay cannot present; redirected HUD draws on the host target");
     }
 
     public void beginDraw() {
@@ -195,7 +225,9 @@ public class OverlayRenderer implements Closeable {
     public void beginDraw(boolean fullScreen) {
         if (this.overlayFramebuffer != null) {
             if (!fullScreen) completedGuiDraws++;
-            if (this.guiFrame.beginDraw()) {
+            // An empty extraction must not wipe a frame that still holds real HUD content.
+            boolean clear = this.guiFrame.beginDraw(fullScreen || this.hasOverlayContent(), System.nanoTime());
+            if (clear) {
                 clearFramebuffer(this.overlayFramebuffer.object);
                 guiRegion = nextGuiRegion;
             }
@@ -231,8 +263,11 @@ public class OverlayRenderer implements Closeable {
         }
     }
 
-    private void renderQuad(RenderTarget framebuffer) {
-        if (!(framebuffer.getColorTexture() instanceof GlTexture texture)) return;
+    /** Composites up to two overlay targets in a single GL state save/restore block. */
+    private void renderQuads(RenderTarget first, RenderTarget second) {
+        GlTexture firstTex = first != null && first.getColorTexture() instanceof GlTexture t ? t : null;
+        GlTexture secondTex = second != null && second.getColorTexture() instanceof GlTexture t ? t : null;
+        if (firstTex == null && secondTex == null) return;
         int program = GL33C.glGetInteger(GL33C.GL_CURRENT_PROGRAM);
         ensureCompositeProgram();
         int vao = GL33C.glGetInteger(GL33C.GL_VERTEX_ARRAY_BINDING);
@@ -240,7 +275,7 @@ public class OverlayRenderer implements Closeable {
         GL33C.glActiveTexture(GL33C.GL_TEXTURE0);
         int boundTexture = GL33C.glGetInteger(GL33C.GL_TEXTURE_BINDING_2D);
         int framebufferBinding = GL33C.glGetInteger(GL33C.GL_DRAW_FRAMEBUFFER_BINDING);
-        int[] viewport = new int[4];
+        int[] viewport = this.viewportScratch;
         GL33C.glGetIntegerv(GL33C.GL_VIEWPORT, viewport);
         boolean blend = GL33C.glIsEnabled(GL33C.GL_BLEND);
         boolean depth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
@@ -253,12 +288,12 @@ public class OverlayRenderer implements Closeable {
         int alphaEquation = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_ALPHA);
         int sampler = GL33C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
         boolean cull = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
-        java.nio.ByteBuffer colorMask = org.lwjgl.BufferUtils.createByteBuffer(4);
+        java.nio.ByteBuffer colorMask = this.colorMaskScratch;
         GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, colorMask);
         try {
             GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, 0);
-            GL33C.glViewport(0, 0, Minecraft.getInstance().getWindow().getWidth(),
-                    Minecraft.getInstance().getWindow().getHeight());
+            var window = Minecraft.getInstance().getWindow();
+            GL33C.glViewport(0, 0, window.getWidth(), window.getHeight());
             GL33C.glDisable(GL33C.GL_DEPTH_TEST);
             GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
             GL33C.glDisable(GL33C.GL_CULL_FACE);
@@ -270,8 +305,14 @@ public class OverlayRenderer implements Closeable {
                     GL33C.GL_ONE, GL33C.GL_ONE_MINUS_SRC_ALPHA);
             GL33C.glUseProgram(this.compositeProgram);
             GL33C.glBindVertexArray(this.compositeVao);
-            GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, texture.glId());
-            GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
+            if (firstTex != null) {
+                GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, firstTex.glId());
+                GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
+            }
+            if (secondTex != null) {
+                GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, secondTex.glId());
+                GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
+            }
         } finally {
             GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, boundTexture);
             GL33C.glBindSampler(0, sampler);
@@ -344,10 +385,10 @@ public class OverlayRenderer implements Closeable {
         updateGuiContext(context);
         boolean content = this.hasOverlayContent();
         long now = System.nanoTime();
-        boolean render = this.guiFrame.shouldRender(content, now);
         if (backend == OverlayBackend.OPENGL_SWAP) {
-            return render;
+            return this.guiFrame.shouldRenderSteady(content, now);
         }
+        boolean render = this.guiFrame.shouldRender(content, now);
         if (content) {
             // Keep only the newest complete CPU snapshot. A cached one-shot extraction must
             // survive intervening empty frames until the 60 Hz presenter can consume it.
@@ -427,9 +468,10 @@ public class OverlayRenderer implements Closeable {
                 () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
             return;
         }
-        if (hitboxes != null) renderQuad(hitboxes);
-        if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
-            renderQuad(this.overlayFramebuffer.object);
+        RenderTarget guiTarget = this.overlayFramebuffer != null && this.guiFrame.canPresent()
+                ? this.overlayFramebuffer.object : null;
+        if (hitboxes != null || guiTarget != null) {
+            renderQuads(hitboxes, guiTarget);
         }
     }
 
