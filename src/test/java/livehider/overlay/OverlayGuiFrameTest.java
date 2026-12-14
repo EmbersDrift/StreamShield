@@ -110,6 +110,47 @@ class OverlayGuiFrameTest {
         assertTrue(frame.canPresent());
     }
 
+    @Test
+    void startupAndPostIdleInvalidateAllowHostingUntilWedged() {
+        var frame = new OverlayGuiFrame();
+        assertTrue(frame.canHostRedirectedHud(1_000_000L));
+        assertTrue(frame.canHostRedirectedHud(1_000_000L + OverlayGuiFrame.FAIL_OPEN_NANOS - 1));
+        assertFalse(frame.canHostRedirectedHud(1_000_000L + OverlayGuiFrame.FAIL_OPEN_NANOS));
+
+        frame.beginFrame(false);
+        frame.beginDraw(2_000_000_000L);
+        frame.endDraw();
+        assertTrue(frame.canHostRedirectedHud(2_000_000_000L));
+
+        frame.invalidate();
+        long afterMinimize = 60_000_000_000L;
+        assertTrue(frame.canHostRedirectedHud(afterMinimize));
+        assertTrue(frame.canHostRedirectedHud(afterMinimize + OverlayGuiFrame.FAIL_OPEN_NANOS - 1));
+        assertFalse(frame.canHostRedirectedHud(afterMinimize + OverlayGuiFrame.FAIL_OPEN_NANOS));
+    }
+
+    @Test
+    void steadyHudRedrawsAreThrottledWhilePanelTogglesRenderImmediately() {
+        var frame = new OverlayGuiFrame();
+        frame.beginFrame(true);
+        assertTrue(frame.shouldRenderSteady(true, 1_000_000L));
+        frame.beginDraw(1_000_000L);
+        frame.endDraw();
+
+        frame.beginFrame(false);
+        assertFalse(frame.shouldRenderSteady(true, 1_000_000L + 1_000_000L));
+        assertTrue(frame.canPresent());
+
+        frame.beginFrame(false);
+        assertTrue(frame.shouldRenderSteady(true, 1_000_000L + OverlayGuiFrame.STEADY_REDRAW_INTERVAL_NANOS));
+        frame.beginDraw(1_000_000L + OverlayGuiFrame.STEADY_REDRAW_INTERVAL_NANOS);
+        frame.endDraw();
+
+        frame.requestUpdate();
+        frame.beginFrame(false);
+        assertTrue(frame.shouldRenderSteady(true, 1_000_000L + OverlayGuiFrame.STEADY_REDRAW_INTERVAL_NANOS + 500_000L));
+    }
+
     private static OverlayGuiFrame completedFrame() {
         var frame = new OverlayGuiFrame();
         frame.beginFrame(true);

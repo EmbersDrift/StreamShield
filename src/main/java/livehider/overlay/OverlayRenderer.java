@@ -42,6 +42,7 @@ public class OverlayRenderer implements Closeable {
     private GuiGraphics overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
     private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
+    private boolean fallbackLogged;
 
     public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
 
@@ -168,9 +169,28 @@ public class OverlayRenderer implements Closeable {
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
-        GuiGraphics guiGraphics = this.getGuiGraphics();
-        return guiGraphics != null ? guiGraphics
-            : LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+        if (canHostRedirectedHud()) {
+            return this.overlayGuiGraphics;
+        }
+        reportFallback();
+        return LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+    }
+
+    private boolean canHostRedirectedHud() {
+        if (this.closed || !LiveHider.getIsInitialized() || this.overlayFramebuffer == null || this.overlayGuiGraphics == null) {
+            return false;
+        }
+        if (this.guiFrame.canHostRedirectedHud(System.nanoTime())) {
+            this.fallbackLogged = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void reportFallback() {
+        if (this.fallbackLogged) return;
+        this.fallbackLogged = true;
+        LiveHider.LOGGER.warn("StreamShield overlay cannot present; redirected HUD draws on the host target");
     }
 
     public void beginDraw() {
@@ -252,7 +272,7 @@ public class OverlayRenderer implements Closeable {
     public boolean shouldRenderGui() {
         GuiContext context = this.currentGuiContext();
         updateGuiContext(context);
-        return this.guiFrame.shouldRender(this.hasOverlayContent(), System.nanoTime());
+        return this.guiFrame.shouldRenderSteady(this.hasOverlayContent(), System.nanoTime());
     }
 
     private void updateGuiContext(GuiContext context) {

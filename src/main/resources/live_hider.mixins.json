@@ -1,6 +1,7 @@
 {
   "required": true,
   "package": "livehider.mixin",
+  "plugin": "livehider.mixin.LiveHiderMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "client": [
@@ -8,6 +9,7 @@
     "components.HitboxCaptureMixin",
     "components.HitboxGizmosMixin",
     "components.HitboxRoutingMixin",
+    "components.CustomHitboxesRoutingMixin",
     "components.HitboxRenderMixin",
     "components.SignTextMixin",
     "accessor.GuiGraphicsAccessor",
