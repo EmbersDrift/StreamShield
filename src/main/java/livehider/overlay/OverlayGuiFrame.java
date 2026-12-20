@@ -18,6 +18,9 @@ final class OverlayGuiFrame {
     private long emptySince = -1;
     private long unpresentableSince = -1;
     private long lastRenderNanos = Long.MIN_VALUE;
+    private long lastDrawNanos = Long.MIN_VALUE;
+    private long lastSwapNanos = Long.MIN_VALUE;
+    private long swapStalledSince = -1;
 
     void beginFrame(boolean contextChanged) {
         if (contextChanged) invalidate();
@@ -85,10 +88,28 @@ final class OverlayGuiFrame {
     }
 
     void endDraw() {
+        endDraw(System.nanoTime());
+    }
+
+    void endDraw(long now) {
         presentable = true;
         invalidated = false;
         refreshRequested = false;
         unpresentableSince = -1;
+        lastDrawNanos = now;
+    }
+
+    void markPresented(long now) {
+        lastSwapNanos = now;
+        swapStalledSince = -1;
+    }
+
+    boolean isSwapStalled(long now) {
+        return presentable
+                && lastDrawNanos != Long.MIN_VALUE
+                && (lastSwapNanos == Long.MIN_VALUE || lastSwapNanos < lastDrawNanos)
+                && swapStalledSince >= 0
+                && now - swapStalledSince >= FAIL_OPEN_NANOS;
     }
 
     boolean canPresent() {
@@ -96,15 +117,20 @@ final class OverlayGuiFrame {
     }
 
     boolean canHostRedirectedHud(long now) {
-        if (presentable) {
-            unpresentableSince = -1;
-            return true;
+        if (!presentable) {
+            if (unpresentableSince < 0) {
+                unpresentableSince = now;
+                return true;
+            }
+            return now - unpresentableSince < FAIL_OPEN_NANOS;
         }
-        if (unpresentableSince < 0) {
-            unpresentableSince = now;
-            return true;
+        unpresentableSince = -1;
+        if (lastDrawNanos != Long.MIN_VALUE && (lastSwapNanos == Long.MIN_VALUE || lastSwapNanos < lastDrawNanos)) {
+            if (swapStalledSince < 0) swapStalledSince = now;
+            return now - swapStalledSince < FAIL_OPEN_NANOS;
         }
-        return now - unpresentableSince < FAIL_OPEN_NANOS;
+        swapStalledSince = -1;
+        return true;
     }
 
     void invalidate() {
@@ -114,6 +140,7 @@ final class OverlayGuiFrame {
         presentable = false;
         emptySince = -1;
         unpresentableSince = -1;
+        swapStalledSince = -1;
         lastRenderNanos = Long.MIN_VALUE;
     }
 }

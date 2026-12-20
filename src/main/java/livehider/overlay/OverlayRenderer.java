@@ -190,7 +190,14 @@ public class OverlayRenderer implements Closeable {
     private void reportFallback() {
         if (this.fallbackLogged) return;
         this.fallbackLogged = true;
-        LiveHider.LOGGER.warn("StreamShield overlay cannot present; redirected HUD draws on the host target");
+        long now = System.nanoTime();
+        var window = Minecraft.getInstance().getWindow();
+        var fbo = this.overlayFramebuffer == null ? null : this.overlayFramebuffer.object;
+        LiveHider.LOGGER.warn(
+            "StreamShield overlay cannot present (presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
+            this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
+            window.getWidth(), window.getHeight(),
+            fbo == null ? 0 : fbo.width, fbo == null ? 0 : fbo.height);
     }
 
     public void beginDraw() {
@@ -328,6 +335,7 @@ public class OverlayRenderer implements Closeable {
         if (hitboxes != null) renderQuad(hitboxes);
         if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
             renderQuad(this.overlayFramebuffer.object);
+            this.guiFrame.markPresented(System.nanoTime());
         }
     }
 
