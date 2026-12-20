@@ -211,6 +211,10 @@ public class OverlayRenderer implements Closeable {
         int width = client.getWindow().getWidth(), height = client.getWindow().getHeight();
         double scale = client.getWindow().getGuiScale();
         if (this.overlayFramebuffer != null) {
+            if (width <= 0 || height <= 0) {
+                this.guiFrame.invalidate();
+                return;
+            }
             var target = this.overlayFramebuffer.object;
             boolean resized = target.width != width || target.height != height;
             // Fullscreen focus transitions can notify the same size. Keep the cached HUD intact.
@@ -229,6 +233,7 @@ public class OverlayRenderer implements Closeable {
             Minecraft minecraft = Minecraft.getInstance();
             int width = minecraft.getWindow().getWidth();
             int height = minecraft.getWindow().getHeight();
+            if (width <= 0 || height <= 0) return;
             RenderPass renderPass = RenderSystem.getDevice()
                 .createCommandEncoder()
                 .createRenderPass(() -> "Overlay Screen", new OverlayScreenTextureView(width, height), OptionalInt.empty());
@@ -261,6 +266,13 @@ public class OverlayRenderer implements Closeable {
     public void beginFrame() {
         this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
+            Minecraft mc = Minecraft.getInstance();
+            int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
+            var target = this.overlayFramebuffer.object;
+            if (w > 0 && h > 0 && (target.width != w || target.height != h
+                    || mc.getWindow().getGuiScale() != this.guiScale)) {
+                onResolutionChanged(mc);
+            }
             GuiContext context = this.currentGuiContext();
             this.guiFrame.beginFrame(false);
             updateGuiContext(context);
