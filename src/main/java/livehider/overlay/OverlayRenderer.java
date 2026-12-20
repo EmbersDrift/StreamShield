@@ -46,6 +46,7 @@ public class OverlayRenderer implements Closeable {
     private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
     private int compositeProgram;
     private int compositeVao;
+    private int compositeSampler;
     private final OverlayBackend backend;
     private WindowOverlayPresenter windowPresenter;
     // Reused per swap: allocating scratch buffers on every frame is avoidable churn.
@@ -95,6 +96,7 @@ public class OverlayRenderer implements Closeable {
                 }
                 if (this.compositeProgram != 0) GL33C.glDeleteProgram(this.compositeProgram);
                 if (this.compositeVao != 0) GL33C.glDeleteVertexArrays(this.compositeVao);
+                if (this.compositeSampler != 0) GL33C.glDeleteSamplers(this.compositeSampler);
                 if (this.windowPresenter != null) this.windowPresenter.close();
             }
         }
@@ -215,7 +217,14 @@ public class OverlayRenderer implements Closeable {
     private void reportFallback() {
         if (fallbackLogged) return;
         fallbackLogged = true;
-        LiveHider.LOGGER.warn("StreamShield overlay cannot present; redirected HUD draws on the host target");
+        long now = System.nanoTime();
+        var window = Minecraft.getInstance().getWindow();
+        var fbo = this.overlayFramebuffer == null ? null : this.overlayFramebuffer.object;
+        LiveHider.LOGGER.warn(
+            "StreamShield overlay cannot present (presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
+            this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
+            window.getWidth(), window.getHeight(),
+            fbo == null ? 0 : fbo.width, fbo == null ? 0 : fbo.height);
     }
 
     public void beginDraw() {
@@ -300,6 +309,8 @@ public class OverlayRenderer implements Closeable {
         int alphaEquation = GL33C.glGetInteger(GL33C.GL_BLEND_EQUATION_ALPHA);
         int sampler = GL33C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
         boolean cull = GL33C.glIsEnabled(GL33C.GL_CULL_FACE);
+        boolean logicOp = GL33C.glIsEnabled(GL33C.GL_COLOR_LOGIC_OP);
+        boolean rasterDiscard = GL33C.glIsEnabled(GL33C.GL_RASTERIZER_DISCARD);
         java.nio.ByteBuffer colorMask = this.colorMaskScratch;
         GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, colorMask);
         try {
@@ -309,8 +320,10 @@ public class OverlayRenderer implements Closeable {
             GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
             GL33C.glDisable(GL33C.GL_STENCIL_TEST);
             GL33C.glDisable(GL33C.GL_CULL_FACE);
+            GL33C.glDisable(GL33C.GL_COLOR_LOGIC_OP);
+            GL33C.glDisable(GL33C.GL_RASTERIZER_DISCARD);
             GL33C.glColorMask(true, true, true, true);
-            GL33C.glBindSampler(0, 0);
+            GL33C.glBindSampler(0, this.compositeSampler);
             GL33C.glEnable(GL33C.GL_BLEND);
             GL33C.glBlendEquationSeparate(GL33C.GL_FUNC_ADD, GL33C.GL_FUNC_ADD);
             GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
@@ -335,6 +348,8 @@ public class OverlayRenderer implements Closeable {
             GL33C.glBlendEquationSeparate(rgbEquation, alphaEquation);
             GL33C.glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
             if (cull) GL33C.glEnable(GL33C.GL_CULL_FACE);
+            if (logicOp) GL33C.glEnable(GL33C.GL_COLOR_LOGIC_OP);
+            if (rasterDiscard) GL33C.glEnable(GL33C.GL_RASTERIZER_DISCARD);
             if (!blend) GL33C.glDisable(GL33C.GL_BLEND);
             if (depth) GL33C.glEnable(GL33C.GL_DEPTH_TEST);
             if (scissor) GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
@@ -365,6 +380,11 @@ public class OverlayRenderer implements Closeable {
         }
         this.compositeProgram = linked;
         this.compositeVao = GL33C.glGenVertexArrays();
+        this.compositeSampler = GL33C.glGenSamplers();
+        GL33C.glSamplerParameteri(this.compositeSampler, GL33C.GL_TEXTURE_MIN_FILTER, GL33C.GL_NEAREST);
+        GL33C.glSamplerParameteri(this.compositeSampler, GL33C.GL_TEXTURE_MAG_FILTER, GL33C.GL_NEAREST);
+        GL33C.glSamplerParameteri(this.compositeSampler, GL33C.GL_TEXTURE_WRAP_S, GL33C.GL_CLAMP_TO_EDGE);
+        GL33C.glSamplerParameteri(this.compositeSampler, GL33C.GL_TEXTURE_WRAP_T, GL33C.GL_CLAMP_TO_EDGE);
         GL33C.glUseProgram(linked);
         GL33C.glUniform1i(GL33C.glGetUniformLocation(linked, "tex"), 0);
         GL33C.glUseProgram(0);
@@ -484,15 +504,17 @@ public class OverlayRenderer implements Closeable {
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
         if (backend == OverlayBackend.VULKAN_WINDOW) {
             GuiContext snapshot = this.currentGuiContext();
-            windowPresenter.present(this.overlayFramebuffer != null && guiFrame.canPresent() && guiRegion != null
-                    ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
+            boolean presentGui = this.overlayFramebuffer != null && guiFrame.canPresent() && guiRegion != null;
+            windowPresenter.present(presentGui ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
                 () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
+            if (presentGui) this.guiFrame.markPresented(System.nanoTime());
             return;
         }
         RenderTarget guiTarget = this.overlayFramebuffer != null && this.guiFrame.canPresent()
                 ? this.overlayFramebuffer.object : null;
         if (hitboxes != null || guiTarget != null) {
             renderQuads(hitboxes, guiTarget);
+            if (guiTarget != null) this.guiFrame.markPresented(System.nanoTime());
         }
     }
 

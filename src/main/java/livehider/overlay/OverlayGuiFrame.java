@@ -35,6 +35,9 @@ final class OverlayGuiFrame {
     private long emptySince = -1;
     private long unpresentableSince = -1;
     private long lastRenderNanos = Long.MIN_VALUE;
+    private long lastDrawNanos = Long.MIN_VALUE;
+    private long lastSwapNanos = Long.MIN_VALUE;
+    private long swapStalledSince = -1;
 
     void beginFrame(boolean contextChanged) {
         if (contextChanged) invalidate();
@@ -112,11 +115,30 @@ final class OverlayGuiFrame {
     }
 
     void endDraw() {
+        endDraw(System.nanoTime());
+    }
+
+    void endDraw(long now) {
         presentable = true;
         invalidated = false;
         refreshRequested = false;
         unpresentableSince = -1;
+        lastDrawNanos = now;
         revision++;
+    }
+
+    /** Called by the swap/composite hook when the completed overlay target is actually presented. */
+    void markPresented(long now) {
+        lastSwapNanos = now;
+        swapStalledSince = -1;
+    }
+
+    boolean isSwapStalled(long now) {
+        return presentable
+                && lastDrawNanos != Long.MIN_VALUE
+                && (lastSwapNanos == Long.MIN_VALUE || lastSwapNanos < lastDrawNanos)
+                && swapStalledSince >= 0
+                && now - swapStalledSince >= FAIL_OPEN_NANOS;
     }
 
     long revision() { return revision; }
@@ -127,19 +149,24 @@ final class OverlayGuiFrame {
 
     /**
      * True while redirected HUD draws should be routed into the private overlay target.
-     * Allows a bounded grace window after startup or invalidation so the replacement draw can
-     * reach {@link #endDraw()}, while still failing open if the overlay stays wedged.
+     * Allows a bounded grace window after startup/invalidation AND verifies that the swap hook
+     * is actually presenting completed frames, failing open if compositing stalls.
      */
     boolean canHostRedirectedHud(long now) {
-        if (presentable) {
-            unpresentableSince = -1;
-            return true;
+        if (!presentable) {
+            if (unpresentableSince < 0) {
+                unpresentableSince = now;
+                return true;
+            }
+            return now - unpresentableSince < FAIL_OPEN_NANOS;
         }
-        if (unpresentableSince < 0) {
-            unpresentableSince = now;
-            return true;
+        unpresentableSince = -1;
+        if (lastDrawNanos != Long.MIN_VALUE && (lastSwapNanos == Long.MIN_VALUE || lastSwapNanos < lastDrawNanos)) {
+            if (swapStalledSince < 0) swapStalledSince = now;
+            return now - swapStalledSince < FAIL_OPEN_NANOS;
         }
-        return now - unpresentableSince < FAIL_OPEN_NANOS;
+        swapStalledSince = -1;
+        return true;
     }
 
     /** True while the target still shows a frame worth compositing. */
@@ -156,6 +183,7 @@ final class OverlayGuiFrame {
         hasContent = false;
         emptySince = -1;
         unpresentableSince = -1;
+        swapStalledSince = -1;
         lastRenderNanos = Long.MIN_VALUE;
     }
 }

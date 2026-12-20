@@ -187,6 +187,29 @@ class OverlayGuiFrameTest {
         assertTrue(frame.shouldRenderSteady(true, 1_000_000L + OverlayGuiFrame.STEADY_REDRAW_INTERVAL_NANOS + 500_000L));
     }
 
+    @Test
+    void stalledSwapCompositeFailsOpenAndRecoversWhenSwapResumes() {
+        var frame = new OverlayGuiFrame();
+        frame.beginFrame(true);
+        frame.beginDraw(true, 1_000_000L);
+        frame.endDraw(1_000_000L);
+
+        // Within the grace window, waiting for swap still hosts on the overlay.
+        assertTrue(frame.canHostRedirectedHud(1_000_000L));
+        assertTrue(frame.canHostRedirectedHud(1_000_000L + OverlayGuiFrame.FAIL_OPEN_NANOS - 1));
+        assertFalse(frame.isSwapStalled(1_000_000L + OverlayGuiFrame.FAIL_OPEN_NANOS - 1));
+
+        // If wglSwapBuffers stops presenting past FAIL_OPEN_NANOS, fail open so HUD never vanishes.
+        long stalledAt = 1_000_000L + OverlayGuiFrame.FAIL_OPEN_NANOS;
+        assertFalse(frame.canHostRedirectedHud(stalledAt));
+        assertTrue(frame.isSwapStalled(stalledAt));
+
+        // Once swap compositing resumes, hosting is restored immediately.
+        frame.markPresented(stalledAt + 10_000_000L);
+        assertTrue(frame.canHostRedirectedHud(stalledAt + 10_000_000L));
+        assertFalse(frame.isSwapStalled(stalledAt + 10_000_000L));
+    }
+
     private static OverlayGuiFrame completedFrame() {
         var frame = new OverlayGuiFrame();
         frame.beginFrame(true);
