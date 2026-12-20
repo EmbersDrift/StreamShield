@@ -247,6 +247,14 @@ public class OverlayRenderer implements Closeable {
         int width = client.getWindow().getWidth(), height = client.getWindow().getHeight();
         int scale = client.getWindow().getGuiScale();
         if (this.overlayFramebuffer != null) {
+            // Minimizing or Alt+Tabbing out of fullscreen reports 0x0; resizing a TextureTarget
+            // to 0x0 throws RESIZE_FAILED or clamps it to 1x1. Defer until non-zero dimensions return.
+            if (width <= 0 || height <= 0) {
+                this.guiFrame.invalidate();
+                queuedGuiState.reset(); queuedGui = false;
+                if (this.windowPresenter != null) this.windowPresenter.invalidate();
+                return;
+            }
             var target = this.overlayFramebuffer.object;
             boolean resized = target.width != width || target.height != height;
             // Fullscreen focus/minimize transitions can notify an unchanged framebuffer size.
@@ -268,6 +276,9 @@ public class OverlayRenderer implements Closeable {
         GlTexture firstTex = first != null && first.getColorTexture() instanceof GlTexture t ? t : null;
         GlTexture secondTex = second != null && second.getColorTexture() instanceof GlTexture t ? t : null;
         if (firstTex == null && secondTex == null) return;
+        var window = Minecraft.getInstance().getWindow();
+        int winW = window.getWidth(), winH = window.getHeight();
+        if (winW <= 0 || winH <= 0) return;
         int program = GL33C.glGetInteger(GL33C.GL_CURRENT_PROGRAM);
         ensureCompositeProgram();
         int vao = GL33C.glGetInteger(GL33C.GL_VERTEX_ARRAY_BINDING);
@@ -280,6 +291,7 @@ public class OverlayRenderer implements Closeable {
         boolean blend = GL33C.glIsEnabled(GL33C.GL_BLEND);
         boolean depth = GL33C.glIsEnabled(GL33C.GL_DEPTH_TEST);
         boolean scissor = GL33C.glIsEnabled(GL33C.GL_SCISSOR_TEST);
+        boolean stencil = GL33C.glIsEnabled(GL33C.GL_STENCIL_TEST);
         int srcRgb = GL33C.glGetInteger(GL33C.GL_BLEND_SRC_RGB);
         int dstRgb = GL33C.glGetInteger(GL33C.GL_BLEND_DST_RGB);
         int srcAlpha = GL33C.glGetInteger(GL33C.GL_BLEND_SRC_ALPHA);
@@ -292,10 +304,10 @@ public class OverlayRenderer implements Closeable {
         GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, colorMask);
         try {
             GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, 0);
-            var window = Minecraft.getInstance().getWindow();
-            GL33C.glViewport(0, 0, window.getWidth(), window.getHeight());
+            GL33C.glViewport(0, 0, winW, winH);
             GL33C.glDisable(GL33C.GL_DEPTH_TEST);
             GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
+            GL33C.glDisable(GL33C.GL_STENCIL_TEST);
             GL33C.glDisable(GL33C.GL_CULL_FACE);
             GL33C.glColorMask(true, true, true, true);
             GL33C.glBindSampler(0, 0);
@@ -326,6 +338,7 @@ public class OverlayRenderer implements Closeable {
             if (!blend) GL33C.glDisable(GL33C.GL_BLEND);
             if (depth) GL33C.glEnable(GL33C.GL_DEPTH_TEST);
             if (scissor) GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
+            if (stencil) GL33C.glEnable(GL33C.GL_STENCIL_TEST);
             GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, framebufferBinding);
             GL33C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         }
@@ -372,6 +385,14 @@ public class OverlayRenderer implements Closeable {
     public void beginFrame() {
         this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
+            // Self-heal if a fullscreen/windowed toggle or minimize restore skipped resizeGui().
+            Minecraft mc = Minecraft.getInstance();
+            int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
+            var target = this.overlayFramebuffer.object;
+            if (w > 0 && h > 0 && (target.width != w || target.height != h
+                    || mc.getWindow().getGuiScale() != this.guiScale)) {
+                onResolutionChanged(mc);
+            }
             GuiContext context = this.currentGuiContext();
             this.guiFrame.beginFrame(false);
             updateGuiContext(context);

@@ -137,7 +137,7 @@ public final class HitboxOverlay implements AutoCloseable {
     }
 
     public void resize(int width, int height) {
-        if (target != null) target.resize(width, height);
+        if (width > 0 && height > 0 && target != null) target.resize(width, height);
         beginFrame();
     }
 

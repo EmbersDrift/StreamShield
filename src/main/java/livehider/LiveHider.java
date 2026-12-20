@@ -77,7 +77,8 @@ public final class LiveHider {
     public static void beginOverlayFrame() {
         if (!getIsInitialized()) disposeRenderer();
         Minecraft minecraft = Minecraft.getInstance();
-        if (LIFECYCLE.beginAttempt(OverlayHook.isPlatformSupported(),
+        boolean windowReady = minecraft.getWindow().getWidth() > 0 && minecraft.getWindow().getHeight() > 0;
+        if (windowReady && LIFECYCLE.beginAttempt(OverlayHook.isPlatformSupported(),
                 minecraft.gui.overlay() instanceof LoadingOverlay)) {
             initRender();
         }
