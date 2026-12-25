@@ -128,23 +128,25 @@ public final class SafeText {
         ComponentContents contents = node.getContents();
         if (contents instanceof PlainTextContents ptc) {
             String text = ptc.text();
-            String replaced = transform.apply(text);
-            if (!replaced.equals(text)) {
-                // Preserve legacy § formatting codes in the replacement (so §X renders as colour/format),
-                // and re-append the original siblings so value/number parts are not dropped.
-                if (containsLegacyFormatting(replaced)) {
-                    MutableComponent nodeRoot = parseLegacyFormatting(replaced, node.getStyle());
-                    for (Component sibling : node.getSiblings()) {
-                        Component inheritedSibling = sibling.copy().withStyle(sibling.getStyle().applyTo(node.getStyle()));
-                        nodeRoot.append(rewriteNode(inheritedSibling, transform));
+            if (!text.isEmpty()) {
+                String replaced = transform.apply(text);
+                if (!replaced.equals(text)) {
+                    // Preserve legacy § formatting codes in the replacement (so §X renders as colour/format),
+                    // and re-append the original siblings so value/number parts are not dropped.
+                    if (containsLegacyFormatting(replaced)) {
+                        MutableComponent nodeRoot = parseLegacyFormatting(replaced, node.getStyle());
+                        for (Component sibling : node.getSiblings()) {
+                            Component inheritedSibling = sibling.copy().withStyle(sibling.getStyle().applyTo(node.getStyle()));
+                            nodeRoot.append(rewriteNode(inheritedSibling, transform));
+                        }
+                        return nodeRoot;
                     }
-                    return nodeRoot;
+                    MutableComponent newLeaf = Component.literal(replaced).withStyle(node.getStyle());
+                    for (Component sibling : node.getSiblings()) {
+                        newLeaf.append(rewriteNode(sibling, transform));
+                    }
+                    return newLeaf;
                 }
-                MutableComponent newLeaf = Component.literal(replaced).withStyle(node.getStyle());
-                for (Component sibling : node.getSiblings()) {
-                    newLeaf.append(rewriteNode(sibling, transform));
-                }
-                return newLeaf;
             }
         } else if (contents instanceof TranslatableContents tc) {
             Object[] args = tc.getArgs();
@@ -185,14 +187,27 @@ public final class SafeText {
                 }
             }
         }
-        if (node.getSiblings().isEmpty()) {
+        java.util.List<Component> siblings = node.getSiblings();
+        if (siblings.isEmpty()) {
             return node;
         }
-        MutableComponent result = MutableComponent.create(node.getContents()).withStyle(node.getStyle());
-        for (Component sibling : node.getSiblings()) {
-            result.append(rewriteNode(sibling, transform));
+        // Copy-on-write: avoid allocating a new Component tree when no sibling actually changed.
+        MutableComponent result = null;
+        int size = siblings.size();
+        for (int i = 0; i < size; i++) {
+            Component sibling = siblings.get(i);
+            Component rewritten = rewriteNode(sibling, transform);
+            if (result == null && rewritten != sibling) {
+                result = MutableComponent.create(node.getContents()).withStyle(node.getStyle());
+                for (int j = 0; j < i; j++) {
+                    result.append(siblings.get(j));
+                }
+            }
+            if (result != null) {
+                result.append(rewritten);
+            }
         }
-        return result;
+        return result != null ? result : node;
     }
 
     private static boolean containsLegacyFormatting(String text) {

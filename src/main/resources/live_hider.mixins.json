@@ -5,10 +5,6 @@
   "minVersion": "0.8",
   "client": [
     "components.PrivateScreenTextMixin",
-    "components.HitboxCaptureMixin",
-    "components.HitboxGizmosMixin",
-    "components.HitboxRoutingMixin",
-    "components.HitboxRenderMixin",
     "components.SignTextMixin",
     "accessor.GuiGraphicsAccessor",
     "accessor.GuiRendererAccessor",

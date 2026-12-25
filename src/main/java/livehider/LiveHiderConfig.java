@@ -283,6 +283,8 @@ public final class LiveHiderConfig {
         if (skinUrlTemplate == null) skinUrlTemplate = "";
         if (skinLocalFolder == null) skinLocalFolder = "";
         if (skinRandomPool == null) skinRandomPool = new java.util.ArrayList<>();
+        overlayComponents.remove("live_hider:hitboxes");
+        autoHideComponents.remove("live_hider:hitboxes");
         overlayComponents.entrySet().removeIf(entry -> entry.getValue() == null);
         autoHideComponents.entrySet().removeIf(entry -> entry.getValue() == null);
         overlayScreensList.entrySet().removeIf(entry -> entry.getValue() == null);

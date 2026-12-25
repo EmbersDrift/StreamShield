@@ -12,11 +12,12 @@ import java.lang.reflect.Constructor;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
-import livehider.component.IOverlayComponent;
+import java.util.function.Consumer;
 import livehider.LiveHider;
 import livehider.LiveHiderConfig;
-import livehider.mixin.accessor.GuiRendererAccessor;
+import livehider.component.IOverlayComponent;
 import livehider.mixin.accessor.FabricGuiRendererAccessor;
+import livehider.mixin.accessor.GuiRendererAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -36,13 +37,22 @@ public class OverlayRenderer implements Closeable {
     private boolean framebufferOverridden = false;
     private OverlayFramebuffer overlayFramebuffer;
     private final OverlayGuiFrame guiFrame = new OverlayGuiFrame();
-    private GuiContext guiContext;
+
+    // Inline GuiContext fields eliminate per-frame record allocations.
+    private boolean ctxInitialized;
+    private Object ctxLevel, ctxScreen, ctxOverlay;
+    private boolean ctxHideGui, ctxPlayerList, ctxDebug, ctxShield;
+
+    private double guiScale;
     private final GuiRenderState overlayGuiState = new GuiRenderState();
     private GuiGraphicsExtractor overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
-    private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
-
-    public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
+    // Cached screen view avoids allocating a new OverlayScreenTextureView every swap.
+    private OverlayScreenTextureView cachedScreenView;
+    private int cachedViewWidth, cachedViewHeight;
+    private boolean contentProbeFlag;
+    private final Consumer<Object> contentProbe = ignored -> contentProbeFlag = true;
+    private boolean fallbackLogged;
 
     public OverlayRenderer() {
         OverlayHook.init();
@@ -72,21 +82,20 @@ public class OverlayRenderer implements Closeable {
                 this.overlayGuiRenderer = null;
             }
         } finally {
-            try {
-                this.hitboxOverlay.close();
-            } finally {
-                if (this.overlayFramebuffer != null) {
-                    this.overlayFramebuffer.object.destroyBuffers();
-                    this.overlayFramebuffer = null;
-                }
+            if (this.overlayFramebuffer != null) {
+                this.overlayFramebuffer.object.destroyBuffers();
+                this.overlayFramebuffer = null;
             }
+            this.cachedScreenView = null;
         }
     }
 
     private void initializeFramebuffers() {
         Minecraft client = Minecraft.getInstance();
-        RenderTarget simpleFramebuffer = new TextureTarget("Overlay Target", client.getWindow().getWidth(), client.getWindow().getHeight(), true);
+        RenderTarget simpleFramebuffer = new TextureTarget("Overlay Target",
+            client.getWindow().getWidth(), client.getWindow().getHeight(), true);
         this.overlayFramebuffer = new OverlayFramebuffer(simpleFramebuffer);
+        this.guiScale = client.getWindow().getGuiScale();
         clearFramebuffer(simpleFramebuffer);
     }
 
@@ -113,10 +122,6 @@ public class OverlayRenderer implements Closeable {
             return this.overlayGuiRenderer;
         }
         try {
-            // NeoForge 26.1 replaces vanilla's renderer list parameter with its own registration
-            // records. Construct reflectively so the shared overlay code remains binary-compatible
-            // with Fabric; PiP renderers are intentionally omitted on NeoForge because they are
-            // unrelated to the HUD components StreamShield redirects.
             GuiRendererAccessor access = (GuiRendererAccessor) copyFrom;
             List<?> pipRenderers = NEOFORGE
                 ? List.of()
@@ -165,18 +170,50 @@ public class OverlayRenderer implements Closeable {
         if (!component.isOverlayEnabled()) {
             return original;
         }
-        this.markGuiExtraction();
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
-        GuiGraphicsExtractor guiGraphics = this.getGuiGraphics();
-        return guiGraphics != null ? guiGraphics
-            : LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+        if (canHostRedirectedHud()) {
+            return this.overlayGuiGraphics;
+        }
+        reportFallback();
+        return LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
+    }
+
+    private boolean canHostRedirectedHud() {
+        if (this.closed || !LiveHider.getIsInitialized() || this.overlayFramebuffer == null || this.overlayGuiGraphics == null) {
+            return false;
+        }
+        if (this.guiFrame.canHostRedirectedHud(System.nanoTime())) {
+            this.fallbackLogged = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void reportFallback() {
+        if (this.fallbackLogged) return;
+        this.fallbackLogged = true;
+        long now = System.nanoTime();
+        var window = Minecraft.getInstance().getWindow();
+        var fbo = this.overlayFramebuffer == null ? null : this.overlayFramebuffer.object;
+        LiveHider.LOGGER.warn(
+            "StreamShield overlay cannot present (presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
+            this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
+            window.getWidth(), window.getHeight(),
+            fbo == null ? 0 : fbo.width, fbo == null ? 0 : fbo.height);
     }
 
     public void beginDraw() {
+        beginDraw(false);
+    }
+
+    public void beginDraw(boolean fullScreen) {
         if (this.overlayFramebuffer != null) {
-            if (this.guiFrame.beginDraw()) clearFramebuffer(this.overlayFramebuffer.object);
+            boolean activeContent = fullScreen || this.hasOverlayContent();
+            if (this.guiFrame.beginDraw(activeContent, System.nanoTime())) {
+                clearFramebuffer(this.overlayFramebuffer.object);
+            }
             this.framebufferOverridden = true;
         }
     }
@@ -189,81 +226,118 @@ public class OverlayRenderer implements Closeable {
     }
 
     public void onResolutionChanged(Minecraft client) {
-        this.hitboxOverlay.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+        int width = client.getWindow().getWidth(), height = client.getWindow().getHeight();
+        double scale = client.getWindow().getGuiScale();
         if (this.overlayFramebuffer != null) {
-            this.overlayFramebuffer.object.resize(client.getWindow().getWidth(), client.getWindow().getHeight());
+            if (width <= 0 || height <= 0) {
+                this.guiFrame.invalidate();
+                return;
+            }
+            var target = this.overlayFramebuffer.object;
+            boolean resized = target.width != width || target.height != height;
+            if (!resized && scale == guiScale) return;
+            guiScale = scale;
+            if (resized) {
+                target.resize(width, height);
+            }
             this.guiFrame.invalidate();
         }
     }
 
-    private static void renderQuad(RenderTarget framebuffer) {
-        if (framebuffer.getColorTexture() != null) {
-            Minecraft minecraft = Minecraft.getInstance();
-            int width = minecraft.getWindow().getWidth();
-            int height = minecraft.getWindow().getHeight();
-            RenderPass renderPass = RenderSystem.getDevice()
-                .createCommandEncoder()
-                .createRenderPass(() -> "Overlay Screen", new OverlayScreenTextureView(width, height), OptionalInt.empty());
-            try {
-                // On NeoForge use a vanilla full-screen blit pipeline.  It has
-                // the same screenquad/InSampler contract but is compiled by the
-                // game's own resource reload, rather than relying on a mod shader.
-                renderPass.setPipeline(NEOFORGE
-                    ? RenderPipelines.ENTITY_OUTLINE_BLIT
-                    : OverlayPipelines.OVERLAY_COMPOSITE);
-                RenderSystem.bindDefaultUniforms(renderPass);
-                renderPass.bindTexture("InSampler", framebuffer.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
-                renderPass.draw(0, 3);
-            } catch (Throwable t) {
-                if (renderPass != null) {
-                    try {
-                        renderPass.close();
-                    } catch (Throwable close) {
-                        t.addSuppressed(close);
-                    }
-                }
-                throw t;
-            }
+    private void renderQuad(RenderTarget framebuffer) {
+        if (framebuffer.getColorTexture() == null) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        int width = minecraft.getWindow().getWidth();
+        int height = minecraft.getWindow().getHeight();
+        if (width <= 0 || height <= 0) return;
+        if (cachedScreenView == null || cachedViewWidth != width || cachedViewHeight != height) {
+            cachedScreenView = new OverlayScreenTextureView(width, height);
+            cachedViewWidth = width;
+            cachedViewHeight = height;
+        }
+        RenderPass renderPass = RenderSystem.getDevice()
+            .createCommandEncoder()
+            .createRenderPass(() -> "Overlay Screen", cachedScreenView, OptionalInt.empty());
+        try {
+            renderPass.setPipeline(NEOFORGE
+                ? RenderPipelines.ENTITY_OUTLINE_BLIT
+                : OverlayPipelines.OVERLAY_COMPOSITE);
+            RenderSystem.bindDefaultUniforms(renderPass);
+            renderPass.bindTexture("InSampler", framebuffer.getColorTextureView(),
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            renderPass.draw(0, 3);
+        } catch (Throwable t) {
             if (renderPass != null) {
-                renderPass.close();
+                try {
+                    renderPass.close();
+                } catch (Throwable close) {
+                    t.addSuppressed(close);
+                }
             }
+            throw t;
+        }
+        if (renderPass != null) {
+            renderPass.close();
         }
     }
 
     public void beginFrame() {
-        this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
-            GuiContext context = this.currentGuiContext();
-            this.guiFrame.beginFrame(!context.equals(this.guiContext));
-            this.guiContext = context;
+            Minecraft mc = Minecraft.getInstance();
+            int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
+            var target = this.overlayFramebuffer.object;
+            if (w > 0 && h > 0 && (target.width != w || target.height != h
+                    || mc.getWindow().getGuiScale() != this.guiScale)) {
+                onResolutionChanged(mc);
+            }
+            this.guiFrame.beginFrame(false);
+            updateGuiContext(mc);
             this.resetGuiExtraction();
         }
     }
 
     /** Cached HUD frames must reuse the last completed target rather than draw an empty one. */
     public boolean shouldRenderGui() {
-        GuiContext context = this.currentGuiContext();
-        if (!context.equals(this.guiContext)) {
-            this.guiFrame.invalidate();
-            this.guiContext = context;
-        }
-        return this.guiFrame.needsRender() || this.hasOverlayContent();
+        updateGuiContext(Minecraft.getInstance());
+        return this.guiFrame.shouldRenderSteady(this.hasOverlayContent(), System.nanoTime());
     }
 
-    private GuiContext currentGuiContext() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return new GuiContext(minecraft.level, minecraft.screen, minecraft.getOverlay(),
-            minecraft.options.hideGui, minecraft.options.keyPlayerList.isDown(),
-            livehider.client.PrivacyShield.active());
+    private void updateGuiContext(Minecraft minecraft) {
+        Object level = minecraft.level;
+        Object screen = minecraft.screen;
+        Object overlay = minecraft.getOverlay();
+        boolean hideGui = minecraft.options.hideGui;
+        boolean playerList = minecraft.options.keyPlayerList.isDown();
+        boolean debug = minecraft.getDebugOverlay().showDebugScreen();
+        boolean shield = livehider.client.PrivacyShield.active();
+        if (ctxInitialized && level == ctxLevel && screen == ctxScreen && overlay == ctxOverlay
+                && hideGui == ctxHideGui && playerList == ctxPlayerList && debug == ctxDebug && shield == ctxShield) {
+            return;
+        }
+        boolean sameSurface = ctxInitialized && level == ctxLevel && screen == ctxScreen
+            && overlay == ctxOverlay && hideGui == ctxHideGui && shield == ctxShield;
+        ctxInitialized = true;
+        ctxLevel = level;
+        ctxScreen = screen;
+        ctxOverlay = overlay;
+        ctxHideGui = hideGui;
+        ctxPlayerList = playerList;
+        ctxDebug = debug;
+        ctxShield = shield;
+        if (sameSurface) guiFrame.requestUpdate();
+        else guiFrame.invalidate();
     }
 
     private boolean hasOverlayContent() {
-        boolean[] present = {false};
-        this.overlayGuiState.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
-        this.overlayGuiState.forEachText(text -> present[0] = true);
-        this.overlayGuiState.forEachItem(item -> present[0] = true);
-        this.overlayGuiState.forEachPictureInPicture(picture -> present[0] = true);
-        return present[0];
+        contentProbeFlag = false;
+        this.overlayGuiState.forEachElement(contentProbe::accept, GuiRenderState.TraverseRange.ALL);
+        if (contentProbeFlag) return true;
+        this.overlayGuiState.forEachText(contentProbe::accept);
+        if (contentProbeFlag) return true;
+        this.overlayGuiState.forEachItem(contentProbe::accept);
+        if (contentProbeFlag) return true;
+        this.overlayGuiState.forEachPictureInPicture(contentProbe::accept);
+        return contentProbeFlag;
     }
 
     private void resetGuiExtraction() {
@@ -276,16 +350,16 @@ public class OverlayRenderer implements Closeable {
 
     public void renderFrame() {
         // Other windows/contexts can swap too (for example a client's embedded browser).
-        if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()
-                || org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != Minecraft.getInstance().getWindow().handle()) return;
-        if (!this.currentGuiContext().equals(this.guiContext)) this.guiFrame.invalidate();
-        RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
-        if (hitboxes != null) renderQuad(hitboxes);
+        if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (org.lwjgl.glfw.GLFW.glfwGetCurrentContext() != minecraft.getWindow().handle()) return;
+        updateGuiContext(minecraft);
         if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
-            renderQuad(this.overlayFramebuffer.object);
+            // Skip OpenGL composite pass completely when the overlay target holds no visible pixels.
+            if (this.guiFrame.holdsContent()) {
+                renderQuad(this.overlayFramebuffer.object);
+            }
+            this.guiFrame.markPresented(System.nanoTime());
         }
-    }
-
-    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean shield) {
     }
 }

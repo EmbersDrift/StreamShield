@@ -57,7 +57,7 @@ public abstract class GameRendererMixin {
             clearProtectedCapture();
             if (privacyRoute == livehider.overlay.PrivacyCapturePolicy.Route.PRIVATE_OVERLAY) {
                 OverlayRenderer renderer = LiveHider.getRenderer();
-                renderer.beginDraw();
+                renderer.beginDraw(true);
                 try {
                     original.call(instance, fogBuffer);
                 } catch (RuntimeException | LinkageError error) {

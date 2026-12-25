@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.5
+
+### Removed
+
+- Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
+
+### Performance
+
+- Added zero-allocation Aho-Corasick DFA literal pre-filtering (`LiteralFastFilter`) ahead of redaction and player-name regexes, eliminating O(N × M) regex backtracking on non-matching text.
+- Added generation-invalidated caches for scoreboard components (256 entries), sign display text (preserving vanilla `SignText.renderMessages` layout caching), and book-view lines; made `SafeText.rewriteNode` copy-on-write.
+- Eliminated per-frame monitor locks and allocations in `ScoreboardSamples`, `ScoreboardDiagnostics`, `OverlayLifecycle`, `OverlayHook`, `NameAnonymizer`, `RandomSkinManager` (including caching local custom skin file lookup off the render thread), and `OverlayRenderer`.
+- Skip OpenGL overlay composite passes completely when the overlay framebuffer holds no visible pixels, and cache `OverlayScreenTextureView` across frames.
+
+### Fixed
+
+- Synchronize all latest overlay stability fixes to Minecraft 26.1.2 (Fabric & NeoForge): cached HUD empty-extraction hold, 0x0 minimize/fullscreen self-healing framebuffer resize, fail-open grace window, 120 Hz steady redraw throttle, and swap-present watchdog (`markPresented` / `isSwapStalled`).
+
 ## v1.1.4.1
 
 ### Fixed
