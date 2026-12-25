@@ -98,7 +98,7 @@ public final class LiveHider {
         } catch (Throwable error) {
             String code = error instanceof OverlayHookException hookError
                 ? hookError.getCode() : "INITIALIZATION_FAILED";
-            if ("VULKAN_UNSUPPORTED".equals(code) || "UNSUPPORTED_BACKEND".equals(code)) {
+            if ("UNSUPPORTED_BACKEND".equals(code)) {
                 reportOverlayUnsupported(code);
             } else {
                 reportOverlayFailure(code);
@@ -120,12 +120,11 @@ public final class LiveHider {
     public static void reportOverlayUnsupported(String code) {
         if (LIFECYCLE.unsupported(code)) {
             api = new DummyOverlayAPI();
-            LOGGER.warn("StreamShield OBS overlay disabled on unsupported graphics backend: {}. Switch Video Settings -> Graphics API to Prefer OpenGL for OBS overlay; text/skin privacy remains active.", code);
-            Component title = Component.translatable("live_hider.toast.overlay_unsupported.title");
-            Component body = Component.translatable("VULKAN_UNSUPPORTED".equals(code)
-                ? "live_hider.toast.overlay_unsupported.vulkan"
-                : "live_hider.toast.overlay_unsupported.other");
-            OverlayUtils.showToast(title, body);
+            LOGGER.warn("StreamShield OBS overlay disabled on unsupported graphics backend: {}; text/skin privacy remains active.", code);
+            OverlayUtils.showToast(
+                Component.translatable("live_hider.toast.overlay_unsupported.title"),
+                Component.translatable("live_hider.toast.overlay_unsupported.other")
+            );
         }
     }
 

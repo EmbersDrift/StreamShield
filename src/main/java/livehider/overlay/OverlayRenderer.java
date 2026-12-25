@@ -24,9 +24,9 @@ import org.lwjgl.opengl.GL33C;
 import org.lwjgl.sdl.SDLVideo;
 
 /**
- * The 26.4 OpenGL-only overlay renderer: extracts redirected HUD components into an off-screen
- * target, then composites it onto the screen at swap time so the player sees it but OBS
- * (which grabs the main target) does not. Ported from obs-overlay (MIT, author zziger).
+ * The 26.4 overlay renderer: extracts redirected HUD components into an off-screen target,
+ * then composites it onto the screen at swap time (OpenGL) or presents it via an owned,
+ * capture-excluded Windows layered window (Vulkan). Ported from obs-overlay (MIT, author zziger).
  */
 public class OverlayRenderer implements Closeable {
     private static final boolean NEOFORGE = detectNeoForge();
@@ -36,8 +36,11 @@ public class OverlayRenderer implements Closeable {
     private OverlayFramebuffer overlayFramebuffer;
     private final OverlayGuiFrame guiFrame = new OverlayGuiFrame();
     private GuiContext guiContext;
-    private final GuiRenderState overlayGuiState = new GuiRenderState();
-    private long completedGuiDraws;
+    private OverlayRegion guiRegion, nextGuiRegion;
+    private GuiRenderState overlayGuiState = new GuiRenderState();
+    private GuiRenderState queuedGuiState = new GuiRenderState();
+    private boolean queuedGui;
+    private long queuedAt, completedGuiDraws, nextGuiDraw;
     private int guiScale;
     private GuiGraphicsExtractor overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
@@ -45,6 +48,8 @@ public class OverlayRenderer implements Closeable {
     private int compositeProgram;
     private int compositeVao;
     private int compositeSampler;
+    private final OverlayBackend backend;
+    private WindowOverlayPresenter windowPresenter;
     // Reused per swap: allocating scratch buffers on every frame is avoidable churn.
     private final java.nio.ByteBuffer colorMaskScratch = org.lwjgl.BufferUtils.createByteBuffer(4);
     private final int[] viewportScratch = new int[4];
@@ -53,18 +58,16 @@ public class OverlayRenderer implements Closeable {
     public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
 
     public OverlayRenderer() {
-        OverlayBackend backend = OverlayBackend.select(RenderSystem.getDevice().getDeviceInfo().backendName());
-        if (backend == OverlayBackend.VULKAN_UNSUPPORTED) {
-            throw new OverlayHookException("VULKAN_UNSUPPORTED");
-        }
-        if (backend != OverlayBackend.OPENGL_SWAP) {
+        backend = OverlayBackend.select(RenderSystem.getDevice().getDeviceInfo().backendName());
+        if (!backend.isOverlaySupported()) {
             throw new OverlayHookException("UNSUPPORTED_BACKEND");
         }
         try {
-            OverlayHook.init();
+            if (backend == OverlayBackend.OPENGL_SWAP) OverlayHook.init();
+            else this.windowPresenter = new WindowOverlayPresenter();
             this.initializeFramebuffers();
             this.resetGuiExtraction();
-            OverlayHook.subscribe(this.swapHandler);
+            if (backend == OverlayBackend.OPENGL_SWAP) OverlayHook.subscribe(this.swapHandler);
         } catch (RuntimeException | LinkageError error) {
             close();
             throw error;
@@ -97,6 +100,7 @@ public class OverlayRenderer implements Closeable {
                 if (this.compositeProgram != 0) GL33C.glDeleteProgram(this.compositeProgram);
                 if (this.compositeVao != 0) GL33C.glDeleteVertexArrays(this.compositeVao);
                 if (this.compositeSampler != 0) GL33C.glDeleteSamplers(this.compositeSampler);
+                if (this.windowPresenter != null) this.windowPresenter.close();
             }
         }
     }
@@ -136,20 +140,18 @@ public class OverlayRenderer implements Closeable {
 
     @NotNull
     public GuiRenderer getOverlayGuiRenderer(GuiRenderer copyFrom) {
+        GuiRenderState activeState = backend == OverlayBackend.VULKAN_WINDOW ? queuedGuiState : overlayGuiState;
         if (this.overlayGuiRenderer != null) {
-            ((GuiRendererAccessor) this.overlayGuiRenderer).liveHider$setRenderState(this.overlayGuiState);
+            ((GuiRendererAccessor) this.overlayGuiRenderer).liveHider$setRenderState(activeState);
             return this.overlayGuiRenderer;
         }
         try {
-            // NeoForge replaces vanilla's renderer list parameter with its own registration
-            // records; PiP renderers are intentionally omitted on NeoForge because they are
-            // unrelated to the HUD components StreamShield redirects.
             GuiRendererAccessor access = (GuiRendererAccessor) copyFrom;
             List<?> pipRenderers = NEOFORGE
                 ? List.of()
                 : ((FabricGuiRendererAccessor) copyFrom).getPictureInPictureRenderers().values().stream().toList();
             this.overlayGuiRenderer = new GuiRenderer(
-                this.overlayGuiState,
+                activeState,
                 access.getFeatureRenderDispatcher(),
                 (List) pipRenderers
             );
@@ -179,11 +181,15 @@ public class OverlayRenderer implements Closeable {
     }
 
     public boolean hasOverlayContent() {
+        return hasStateContent(this.overlayGuiState);
+    }
+
+    private static boolean hasStateContent(GuiRenderState state) {
         boolean[] present = {false};
-        this.overlayGuiState.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
-        this.overlayGuiState.forEachText(text -> present[0] = true);
-        this.overlayGuiState.forEachItem(item -> present[0] = true);
-        this.overlayGuiState.forEachPictureInPicture(picture -> present[0] = true);
+        state.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
+        state.forEachText(text -> present[0] = true);
+        state.forEachItem(item -> present[0] = true);
+        state.forEachPictureInPicture(picture -> present[0] = true);
         return present[0];
     }
 
@@ -192,25 +198,16 @@ public class OverlayRenderer implements Closeable {
         if (!component.isOverlayEnabled()) {
             return original;
         }
-        // Merely requesting a context (e.g. the always-called, closed F3 overlay) is not
-        // an empty HUD update. The actual HUD extraction tail signals those explicitly.
         if (component.isHidden()) {
             return DummyGuiGraphics.INSTANCE;
         }
         if (canHostRedirectedHud()) {
             return this.overlayGuiGraphics;
         }
-        // Fail visible, never silent: a module drawn only into the private target disappears
-        // completely when that target stops being composited.
         reportFallback();
         return LiveHiderConfig.get().hideHudWhenOverlayUnavailable ? DummyGuiGraphics.INSTANCE : original;
     }
 
-    /**
-     * True while drawing into the private target actually reaches the screen. The target is only
-     * composited after a draw completes, so an overlay that has not finished a frame for a while
-     * (resize, lost context, failed render, wedged frame state) must not swallow HUD elements.
-     */
     private boolean canHostRedirectedHud() {
         if (closed || !LiveHider.getIsInitialized() || this.overlayFramebuffer == null || this.overlayGuiGraphics == null) {
             return false;
@@ -229,8 +226,8 @@ public class OverlayRenderer implements Closeable {
         var window = Minecraft.getInstance().getWindow();
         var fbo = this.overlayFramebuffer == null ? null : this.overlayFramebuffer.object;
         LiveHider.LOGGER.warn(
-            "StreamShield overlay cannot present (presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
-            this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
+            "StreamShield overlay cannot present (backend={}, presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
+            this.backend, this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
             window.getWidth(), window.getHeight(),
             fbo == null ? 0 : fbo.width, fbo == null ? 0 : fbo.height);
     }
@@ -242,11 +239,15 @@ public class OverlayRenderer implements Closeable {
     public void beginDraw(boolean fullScreen) {
         if (this.overlayFramebuffer != null) {
             if (!fullScreen) completedGuiDraws++;
+            boolean activeContent = fullScreen || hasStateContent(
+                backend == OverlayBackend.VULKAN_WINDOW ? queuedGuiState : overlayGuiState);
             // An empty extraction must not wipe a frame that still holds real HUD content.
-            boolean clear = this.guiFrame.beginDraw(fullScreen || this.hasOverlayContent(), System.nanoTime());
+            boolean clear = this.guiFrame.beginDraw(activeContent, System.nanoTime());
             if (clear) {
                 clearFramebuffer(this.overlayFramebuffer.object);
+                guiRegion = nextGuiRegion;
             }
+            if (fullScreen) guiRegion = OverlayRegion.full(overlayFramebuffer.object.width, overlayFramebuffer.object.height);
             this.framebufferOverridden = true;
         }
     }
@@ -266,6 +267,8 @@ public class OverlayRenderer implements Closeable {
             // to 0x0 throws RESIZE_FAILED or clamps it to 1x1. Defer until non-zero dimensions return.
             if (width <= 0 || height <= 0) {
                 this.guiFrame.invalidate();
+                queuedGuiState.reset(); queuedGui = false;
+                if (this.windowPresenter != null) this.windowPresenter.invalidate();
                 return;
             }
             var target = this.overlayFramebuffer.object;
@@ -279,6 +282,8 @@ public class OverlayRenderer implements Closeable {
                 target.resize(width, height);
             }
             this.guiFrame.invalidate();
+            queuedGuiState.reset(); queuedGui = false;
+            if (this.windowPresenter != null) this.windowPresenter.invalidate();
         }
     }
 
@@ -426,17 +431,59 @@ public class OverlayRenderer implements Closeable {
     public boolean shouldRenderGui() {
         GuiContext context = this.currentGuiContext();
         updateGuiContext(context);
-        return this.guiFrame.shouldRenderSteady(this.hasOverlayContent(), System.nanoTime());
+        boolean content = this.hasOverlayContent();
+        long now = System.nanoTime();
+        if (backend == OverlayBackend.OPENGL_SWAP) {
+            return this.guiFrame.shouldRenderSteady(content, now);
+        }
+        boolean render = this.guiFrame.shouldRender(content, now);
+        if (content) {
+            // Keep only the newest complete CPU snapshot. A cached one-shot extraction must
+            // survive intervening empty frames until the 60 Hz presenter can consume it.
+            var spare = queuedGuiState;
+            queuedGuiState = overlayGuiState;
+            overlayGuiState = spare;
+            queuedGui = true;
+            queuedAt = now;
+        } else if (render && (!queuedGui || now - queuedAt >= 50_000_000L)) {
+            queuedGuiState.reset();
+            queuedGui = true;
+        }
+        if (!queuedGui || now < nextGuiDraw || !windowPresenter.canAcceptGui(now)) return false;
+        nextGuiRegion = guiBounds(queuedGuiState);
+        queuedGui = false;
+        nextGuiDraw = now + 16_666_667;
+        return true;
     }
 
     private void updateGuiContext(GuiContext context) {
         if (context.equals(guiContext)) return;
+        queuedGuiState.reset(); queuedGui = false;
         if (context.sameSurface(guiContext)) {
+            // Keep the complete old TAB/chat snapshot until its replacement reaches Windows.
             guiFrame.requestUpdate();
+            if (windowPresenter != null) windowPresenter.refresh();
         } else {
             guiFrame.invalidate();
+            if (windowPresenter != null) windowPresenter.invalidate();
         }
         guiContext = context;
+    }
+
+    private OverlayRegion guiBounds(GuiRenderState state) {
+        var bounds = new OverlayRegion.Bounds();
+        java.util.function.Consumer<net.minecraft.client.renderer.state.gui.ScreenArea> include = area -> {
+            var rectangle = area.bounds();
+            if (rectangle == null) bounds.unknown();
+            else bounds.include(rectangle.left(), rectangle.top(), rectangle.right(), rectangle.bottom());
+        };
+        state.forEachElement(include::accept, GuiRenderState.TraverseRange.ALL);
+        state.forEachText(include::accept);
+        // Item/PiP renderers can draw outside their nominal icon area. Preserve them conservatively.
+        state.forEachItem(item -> bounds.unknown());
+        state.forEachPictureInPicture(picture -> bounds.unknown());
+        var window = Minecraft.getInstance().getWindow();
+        return bounds.pixels(window.getWidth(), window.getHeight(), window.getGuiScale());
     }
 
     private GuiContext currentGuiContext() {
@@ -458,14 +505,34 @@ public class OverlayRenderer implements Closeable {
     public void renderFrame() {
         // Other windows/contexts can swap too (for example a client's embedded browser).
         if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()) return;
-        if (SDLVideo.SDL_GL_GetCurrentWindow() != Minecraft.getInstance().getWindow().handle()) return;
+        if (backend == OverlayBackend.OPENGL_SWAP
+                && SDLVideo.SDL_GL_GetCurrentWindow() != Minecraft.getInstance().getWindow().handle()) return;
         updateGuiContext(this.currentGuiContext());
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
+        if (backend == OverlayBackend.VULKAN_WINDOW) {
+            GuiContext snapshot = this.currentGuiContext();
+            boolean presentable = this.overlayFramebuffer != null && guiFrame.canPresent();
+            boolean presentGui = presentable && guiRegion != null;
+            windowPresenter.present(presentGui ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
+                () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
+            if (presentable) this.guiFrame.markPresented(System.nanoTime());
+            return;
+        }
         RenderTarget guiTarget = this.overlayFramebuffer != null && this.guiFrame.canPresent()
                 ? this.overlayFramebuffer.object : null;
         if (hitboxes != null || guiTarget != null) {
             renderQuads(hitboxes, guiTarget);
             if (guiTarget != null) this.guiFrame.markPresented(System.nanoTime());
+        }
+    }
+
+    public void presentVulkanFrame() {
+        if (backend != OverlayBackend.VULKAN_WINDOW) return;
+        try {
+            renderFrame();
+        } catch (RuntimeException | LinkageError error) {
+            if (windowPresenter != null) windowPresenter.invalidate();
+            LiveHider.reportOverlayFailure("PRIVATE_WINDOW_FAILED");
         }
     }
 

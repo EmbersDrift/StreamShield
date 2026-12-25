@@ -2,12 +2,17 @@ package livehider.smoke;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
 import livehider.LiveHider;
 import livehider.LiveHiderConfig;
 import livehider.ScoreboardRule;
 import livehider.client.PrivacyShield;
 import livehider.component.AllDefaultOverlayComponents;
 import livehider.overlay.OverlayHook;
+import livehider.overlay.platform.CaptureExcludedWindow;
 import livehider.text.NameAnonymizer;
 import livehider.text.Redactor;
 import livehider.text.SafeText;
@@ -19,15 +24,17 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.joml.Vector4f;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 
-/** Synthetic-only runtime probe: real render targets, chat history, shield transitions, and Vulkan fallback. */
+/** Synthetic-only runtime probe: real render targets, chat history, shield transitions, and OpenGL + Vulkan overlays. */
 public final class OverlaySmoke implements ClientModInitializer {
     private final JsonObject result = new JsonObject();
     private final Path directory = FabricLoader.getInstance().getGameDir();
@@ -36,9 +43,11 @@ public final class OverlaySmoke implements ClientModInitializer {
     private long started = System.nanoTime();
     private static int controlTick;
     private static OverlaySmoke active;
+    private long flickerChecks, flickerBlankFrames;
+    private RenderTarget syntheticHitboxLayer;
 
     public static void recordFrame() {
-        // Hook retained for FrameProbeMixin compatibility.
+        if (active != null) active.checkStablePrivateFrame();
     }
 
     @Override public void onInitializeClient() {
@@ -56,33 +65,24 @@ public final class OverlaySmoke implements ClientModInitializer {
     private void tick(Minecraft mc) throws Exception {
         if (phase == 99) return;
         if (System.nanoTime() - started > 150_000_000_000L) throw new IllegalStateException("Smoke timeout");
-        String status = LiveHider.getOverlayStatus();
-        if ("FAILED".equals(status)) {
-            throw new IllegalStateException("Overlay failed unexpectedly: " + LiveHider.getOverlayFailureCode());
-        }
-        if ("UNSUPPORTED".equals(status)) {
-            result.addProperty("backend", com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName());
-            result.addProperty("overlayStatus", status);
-            result.addProperty("overlayFailureCode", LiveHider.getOverlayFailureCode());
-            require("VULKAN_UNSUPPORTED".equals(LiveHider.getOverlayFailureCode()), "vulkanGracefullyReportsUnsupported");
-            verifyTextPrivacy(mc);
-            finish(mc);
-            return;
-        }
         if (!LiveHider.getIsInitialized()) {
+            String status = LiveHider.getOverlayStatus();
+            if ("FAILED".equals(status) || "UNSUPPORTED".equals(status)) {
+                throw new IllegalStateException(status + ":" + LiveHider.getOverlayFailureCode());
+            }
             return;
         }
         if (phase == 0) {
             configureWindow(mc);
-            result.addProperty("backend", com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName());
-            result.addProperty("overlayStatus", status);
+            result.addProperty("backend", RenderSystem.getDevice().getDeviceInfo().backendName());
+            result.addProperty("overlayStatus", LiveHider.getOverlayStatus());
             result.addProperty("guiWidth", mc.getWindow().getGuiScaledWidth());
             result.addProperty("guiHeight", mc.getWindow().getGuiScaledHeight());
             verifyTextPrivacy(mc);
             AllDefaultOverlayComponents.chat.setOverlayEnabled(true);
             AllDefaultOverlayComponents.chat.setAutoHideEnabled(false);
             mc.gui.setScreen(new ProbeScreen());
-            SDLVideo.SDL_RaiseWindow(mc.getWindow().handle());
+            focusProbe(mc);
             if ("OpenGL".equalsIgnoreCase(result.get("backend").getAsString())) {
                 OverlayHook.subscribe(this::readLocalGl);
             }
@@ -91,6 +91,9 @@ public final class OverlaySmoke implements ClientModInitializer {
         }
         ticks++;
         controlTick++;
+        if (phase == 1 && ticks == 10) focusProbe(mc);
+        if (phase == 6 && ticks == 5) focusProbe(mc);
+        if (phase == 7 && ticks == 5) focusProbe(mc);
         if (phase == 1) mc.options.keyPlayerList.setDown((ticks / 10) % 2 == 0);
         if (phase == 1 && ticks == 30) {
             capture(mc, false, "hudMainTargetExcludesPrivateLayer");
@@ -111,7 +114,36 @@ public final class OverlaySmoke implements ClientModInitializer {
                 write("ready.json");
                 return;
             }
-            require(localGl, "localGlFramebufferContainsPrivateLayer");
+            if ("OpenGL".equalsIgnoreCase(result.get("backend").getAsString())) {
+                require(localGl, "localGlFramebufferContainsPrivateLayer");
+            } else {
+                Object presenter = field(LiveHider.getRenderer(), "windowPresenter");
+                Object nativeWindow = field(presenter, "window");
+                boolean focused = ((CaptureExcludedWindow) nativeWindow).canDisplay();
+                result.addProperty("vulkanFocusAtInspection", focused ? "foreground" : "background");
+                if (!focused) require(!CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                    (com.sun.jna.Pointer) field(nativeWindow, "window")), "vulkanOverlayHidesWhenUnfocused");
+                var pixels = (com.sun.jna.Pointer) field(nativeWindow, "pixels");
+                require(pixels != null, "vulkanReadbackReachesPrivateWindow");
+                int color = nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff;
+                result.addProperty("vulkanPrivateCenterRgb", Integer.toHexString(color));
+                require(color == 0xff00ff, "vulkanPrivateWindowContainsOverlayPixels");
+                int translucent = nativePixel(nativeWindow, mc.getWindow().getWidth() * 13 / 16, mc.getWindow().getHeight() / 2);
+                result.addProperty("vulkanTranslucentBgra", Integer.toHexString(translucent));
+                require(Math.abs((translucent >>> 24) - 128) <= 1
+                    && Math.abs(((translucent >>> 16) & 255) - 128) <= 1
+                    && (translucent & 0xff00) == 0 && Math.abs((translucent & 255) - 128) <= 1,
+                    "vulkanPrivateWindowPreservesPremultipliedAlpha");
+                int scale = mc.getWindow().getGuiScale();
+                require((nativePixel(nativeWindow, (mc.getWindow().getGuiScaledWidth() / 3 + 3) * scale,
+                    (mc.getWindow().getGuiScaledHeight() / 3 + 3) * scale) & 0xffffff) == 0xff2200
+                    && (nativePixel(nativeWindow, (mc.getWindow().getGuiScaledWidth() / 3 + 3) * scale,
+                    (mc.getWindow().getGuiScaledHeight() * 2 / 3 - 3) * scale) & 0xffffff) == 0x0022ff,
+                    "croppedWindowRetainsVerticalOrientationAndPosition");
+                result.addProperty("stablePrivateFrameChecks", flickerChecks);
+                result.addProperty("stablePrivateFrameBlanks", flickerBlankFrames);
+                require(flickerChecks > 0 && flickerBlankFrames == 0, "cachedExtractionAndTabTogglesDoNotBlankPrivateWindow");
+            }
             LiveHiderConfig.get().protectConfigUi = true;
             PrivacyShield.protectConfiguration();
             require(PrivacyShield.active(), "enablingProtectionArmsShield");
@@ -135,6 +167,78 @@ public final class OverlaySmoke implements ClientModInitializer {
             phase = 3; ticks = 0;
         } else if (phase == 3 && ticks >= 20) {
             require(!PrivacyShield.active(), "confirmedResumeReleasesAfterTransitionFrames");
+            if ("Vulkan".equalsIgnoreCase(result.get("backend").getAsString())) {
+                mc.options.keyPlayerList.setDown(false);
+                mc.gui.setScreen(new OneShotScreen());
+                focusProbe(mc);
+                phase = 4; ticks = 0;
+            } else finish(mc);
+        } else if (phase == 4 && ticks >= 20) {
+            Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+            int color = nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff;
+            result.addProperty("queuedOneShotRgb", Integer.toHexString(color));
+            result.addProperty("queuedOneShotScreenExtractions", ((OneShotScreen) mc.gui.screen()).extractions);
+            require(color == 0x2244ff, "queuedOneShotHudSurvivesFramesWithoutExtraction");
+            SDLVideo.SDL_MinimizeWindow(mc.getWindow().handle());
+            phase = 5; ticks = 0;
+        } else if (phase == 5 && ticks >= 10) {
+            Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+            require(!CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                (com.sun.jna.Pointer) field(nativeWindow, "window")), "privateWindowHidesWhenGameIsMinimized");
+            SDLVideo.SDL_RestoreWindow(mc.getWindow().handle());
+            focusProbe(mc);
+            phase = 6; ticks = 0;
+        } else if (phase == 6 && ticks >= 20) {
+            Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+            result.addProperty("restoredOwnerForeground", ((CaptureExcludedWindow) nativeWindow).canDisplay());
+            result.addProperty("restoredPrivateTargetPresentable", (boolean) field(field(LiveHider.getRenderer(), "guiFrame"), "presentable"));
+            require(CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                    (com.sun.jna.Pointer) field(nativeWindow, "window"))
+                && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff,
+                "cachedHudReappearsAfterFocusReturnsWithoutNewExtraction");
+            // Phase 7: exercise WINDOW_COMPOSITE dual-layer blending (hitbox + GUI) directly on Vulkan GPU.
+            int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
+            syntheticHitboxLayer = new TextureTarget("Smoke synthetic hitbox", w, h, GpuFormat.RGBA8_UNORM, null);
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
+                syntheticHitboxLayer.getColorTexture(), new Vector4f(0.0f, 1.0f, 0.0f, 1.0f));
+            Object presenter = field(LiveHider.getRenderer(), "windowPresenter");
+            var fb = (livehider.overlay.OverlayFramebuffer) field(LiveHider.getRenderer(), "overlayFramebuffer");
+            var composedField = presenter.getClass().getDeclaredField("composed");
+            composedField.setAccessible(true);
+            RenderTarget composed = (RenderTarget) composedField.get(presenter);
+            if (composed == null) {
+                composed = new TextureTarget("StreamShield Vulkan smoke composite", w, h, GpuFormat.RGBA8_UNORM, null);
+                composedField.set(presenter, composed);
+            } else if (composed.width != w || composed.height != h) {
+                composed.resize(w, h);
+            }
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
+                composed.getColorTexture(), new Vector4f(0));
+            var compositeMethod = presenter.getClass().getDeclaredMethod("composite", RenderTarget.class);
+            compositeMethod.setAccessible(true);
+            compositeMethod.invoke(presenter, syntheticHitboxLayer);
+            compositeMethod.invoke(presenter, fb.object);
+            screenshotPending = true;
+            Screenshot.takeScreenshot(composed, image -> {
+                try (image) {
+                    int corner = image.getPixel(4, 4) & 0xffffff;
+                    int center = image.getPixel(image.getWidth() / 2, image.getHeight() / 2) & 0xffffff;
+                    result.addProperty("vulkanCompositeCornerRgb", Integer.toHexString(corner));
+                    result.addProperty("vulkanCompositeCenterRgb", Integer.toHexString(center));
+                    require(corner == 0x00ff00 && center == 0x2244ff, "vulkanWindowCompositeBlendsHitboxAndGuiLayers");
+                } catch (Throwable error) {
+                    result.addProperty("failure", error.toString());
+                    finish(mc);
+                } finally {
+                    screenshotPending = false;
+                }
+            });
+            phase = 7; ticks = 0;
+        } else if (phase == 7 && !screenshotPending) {
+            if (syntheticHitboxLayer != null) {
+                syntheticHitboxLayer.destroyBuffers();
+                syntheticHitboxLayer = null;
+            }
             finish(mc);
         }
     }
@@ -181,6 +285,19 @@ public final class OverlaySmoke implements ClientModInitializer {
         mc.options.framerateLimit().set(260);
     }
 
+    private void checkStablePrivateFrame() {
+        if (phase != 1 || ticks < 15 || !"Vulkan".equalsIgnoreCase(result.has("backend") ? result.get("backend").getAsString() : "")) return;
+        try {
+            Object window = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+            if (!((CaptureExcludedWindow) window).canDisplay()) return;
+            flickerChecks++;
+            if (!CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                    (com.sun.jna.Pointer) field(window, "window"))) flickerBlankFrames++;
+            else if ((nativePixel(window, Minecraft.getInstance().getWindow().getWidth() / 2,
+                    Minecraft.getInstance().getWindow().getHeight() / 2) & 0xffffff) != 0xff00ff) flickerBlankFrames++;
+        } catch (Exception error) { result.addProperty("failure", error.toString()); }
+    }
+
     private void capture(Minecraft mc, boolean shield, String key) {
         screenshotPending = true;
         Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
@@ -210,6 +327,48 @@ public final class OverlaySmoke implements ClientModInitializer {
         return field.get(instance);
     }
 
+    private static int nativePixel(Object window, int x, int y) throws Exception {
+        int w = (int) field(window, "width"), h = (int) field(window, "height");
+        int offsetX = 0, offsetY = 0;
+        try { offsetX = (int) field(window, "offsetX"); offsetY = (int) field(window, "offsetY"); }
+        catch (NoSuchFieldException ignored) { }
+        var pixels = (com.sun.jna.Pointer) field(window, "pixels");
+        return pixels.getInt(((long) (h - 1 - (y - offsetY)) * w + x - offsetX) * 4);
+    }
+
+    private static void focusProbe(Minecraft mc) {
+        long sdlWindow = mc.getWindow().handle();
+        SDLVideo.SDL_RaiseWindow(sdlWindow);
+        int props = SDLVideo.SDL_GetWindowProperties(sdlWindow);
+        long hwndLong = props != 0 ? SDLProperties.SDL_GetPointerProperty(props, SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0L) : 0L;
+        if (hwndLong == 0L) return;
+        var user = Focus.INSTANCE;
+        var hwnd = com.sun.jna.Pointer.createConstant(hwndLong);
+        int foreground = user.GetWindowThreadProcessId(user.GetForegroundWindow(), null);
+        int own = ThreadId.INSTANCE.GetCurrentThreadId();
+        boolean attached = foreground != 0 && foreground != own && user.AttachThreadInput(own, foreground, true);
+        try {
+            if (CaptureExcludedWindow.User32.INSTANCE.IsIconic(hwnd)) {
+                CaptureExcludedWindow.User32.INSTANCE.ShowWindow(hwnd, 9); // SW_RESTORE
+            }
+            user.SetForegroundWindow(hwnd);
+            user.BringWindowToTop(hwnd);
+        } finally { if (attached) user.AttachThreadInput(own, foreground, false); }
+    }
+
+    public interface Focus extends com.sun.jna.win32.StdCallLibrary {
+        Focus INSTANCE = com.sun.jna.Native.load("user32", Focus.class);
+        com.sun.jna.Pointer GetForegroundWindow();
+        int GetWindowThreadProcessId(com.sun.jna.Pointer window, com.sun.jna.ptr.IntByReference process);
+        boolean AttachThreadInput(int first, int second, boolean attach);
+        boolean SetForegroundWindow(com.sun.jna.Pointer window);
+        boolean BringWindowToTop(com.sun.jna.Pointer window);
+    }
+    public interface ThreadId extends com.sun.jna.win32.StdCallLibrary {
+        ThreadId INSTANCE = com.sun.jna.Native.load("kernel32", ThreadId.class);
+        int GetCurrentThreadId();
+    }
+
     private void require(boolean condition, String key) {
         result.addProperty(key, condition);
         if (!condition) throw new AssertionError(key);
@@ -237,6 +396,20 @@ public final class OverlaySmoke implements ClientModInitializer {
             var privateGraphics = LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.chat, graphics);
             privateGraphics.fill(width / 3, height / 3, width * 2 / 3, height * 2 / 3, 0xffff00ff);
             privateGraphics.fill(width * 3 / 4, height / 3, width * 7 / 8, height * 2 / 3, 0x80ff00ff);
+            privateGraphics.fill(width / 3, height / 3, width / 3 + 6, height / 3 + 6, 0xffff2200);
+            privateGraphics.fill(width / 3, height * 2 / 3 - 6, width / 3 + 6, height * 2 / 3, 0xff0022ff);
+        }
+    }
+
+    private static final class OneShotScreen extends Screen {
+        private int extractions;
+        OneShotScreen() { super(Component.literal("StreamShield cached one-shot probe")); }
+        @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+            graphics.fill(0, 0, width, height, 0xff106020);
+            if (++extractions > 2) return;
+            var privateGraphics = LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.chat, graphics);
+            privateGraphics.fill(width / 3, height / 3, width * 2 / 3, height * 2 / 3,
+                extractions == 1 ? 0xffff00ff : 0xff2244ff);
         }
     }
 }

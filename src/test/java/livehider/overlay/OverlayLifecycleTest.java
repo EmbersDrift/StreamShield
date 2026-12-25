@@ -72,10 +72,10 @@ class OverlayLifecycleTest {
         OverlayLifecycle lifecycle = new OverlayLifecycle();
         lifecycle.resourcesLoaded();
         assertTrue(lifecycle.beginAttempt(true, false));
-        assertTrue(lifecycle.unsupported("VULKAN_UNSUPPORTED"));
-        assertFalse(lifecycle.unsupported("UNSUPPORTED_BACKEND"));
+        assertTrue(lifecycle.unsupported("UNSUPPORTED_BACKEND"));
+        assertFalse(lifecycle.unsupported("UNSUPPORTED_PLATFORM"));
         assertEquals(OverlayLifecycle.State.UNSUPPORTED, lifecycle.state());
-        assertEquals("VULKAN_UNSUPPORTED", lifecycle.failureCode());
+        assertEquals("UNSUPPORTED_BACKEND", lifecycle.failureCode());
         assertFalse(lifecycle.retry());
         assertFalse(lifecycle.beginAttempt(true, false));
     }
