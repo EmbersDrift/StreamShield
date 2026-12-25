@@ -9,33 +9,43 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import java.io.Closeable;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import livehider.LiveHider;
 import livehider.LiveHiderConfig;
 import livehider.component.IOverlayComponent;
-import com.mojang.renderpearl.backend.opengl.GlTexture;
 import livehider.mixin.accessor.FabricGuiRendererAccessor;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import livehider.mixin.accessor.GuiRendererAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.state.gui.ScreenArea;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Vector4f;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.sdl.SDLVideo;
 
 /**
- * The 26.4 overlay renderer: extracts redirected HUD components into an off-screen target,
+ * The 26.3 overlay renderer: extracts redirected HUD components into an off-screen target,
  * then composites it onto the screen at swap time (OpenGL) or presents it via an owned,
  * capture-excluded Windows layered window (Vulkan). Ported from obs-overlay (MIT, author zziger).
  */
 public class OverlayRenderer implements Closeable {
     private static final boolean NEOFORGE = detectNeoForge();
+    private static final Vector4f ZERO_CLEAR = new Vector4f(0);
     private final OverlayHook.Handler swapHandler = this::renderFrame;
     private boolean closed;
     private boolean framebufferOverridden = false;
     private OverlayFramebuffer overlayFramebuffer;
     private final OverlayGuiFrame guiFrame = new OverlayGuiFrame();
-    private GuiContext guiContext;
+
+    // Inline GuiContext fields eliminate 3+ record allocations per frame.
+    private boolean ctxInitialized;
+    private Object ctxLevel, ctxScreen, ctxOverlay;
+    private boolean ctxHideGui, ctxPlayerList, ctxDebug, ctxShield;
+    private long ctxVersion;
+
     private OverlayRegion guiRegion, nextGuiRegion;
     private GuiRenderState overlayGuiState = new GuiRenderState();
     private GuiRenderState queuedGuiState = new GuiRenderState();
@@ -44,18 +54,25 @@ public class OverlayRenderer implements Closeable {
     private int guiScale;
     private GuiGraphicsExtractor overlayGuiGraphics;
     private GuiRenderer overlayGuiRenderer;
-    private final HitboxOverlay hitboxOverlay = new HitboxOverlay();
     private int compositeProgram;
     private int compositeVao;
     private int compositeSampler;
     private final OverlayBackend backend;
     private WindowOverlayPresenter windowPresenter;
-    // Reused per swap: allocating scratch buffers on every frame is avoidable churn.
+    // Reused scratch objects: zero per-frame allocations on the swap/render hot path.
     private final java.nio.ByteBuffer colorMaskScratch = org.lwjgl.BufferUtils.createByteBuffer(4);
     private final int[] viewportScratch = new int[4];
+    private final int[] scissorScratch = new int[4];
+    private final OverlayRegion.Bounds boundsScratch = new OverlayRegion.Bounds();
+    private final Consumer<ScreenArea> boundsCollector = area -> {
+        var rectangle = area.bounds();
+        if (rectangle == null) boundsScratch.unknown();
+        else boundsScratch.include(rectangle.left(), rectangle.top(), rectangle.right(), rectangle.bottom());
+    };
+    private final Consumer<Object> unknownBoundsCollector = ignored -> boundsScratch.unknown();
+    private boolean contentProbeFlag;
+    private final Consumer<Object> contentProbe = ignored -> contentProbeFlag = true;
     private boolean fallbackLogged;
-
-    public HitboxOverlay getHitboxOverlay() { return this.hitboxOverlay; }
 
     public OverlayRenderer() {
         backend = OverlayBackend.select(RenderSystem.getDevice().getDeviceInfo().backendName());
@@ -90,18 +107,14 @@ public class OverlayRenderer implements Closeable {
                 this.overlayGuiRenderer = null;
             }
         } finally {
-            try {
-                this.hitboxOverlay.close();
-            } finally {
-                if (this.overlayFramebuffer != null) {
-                    this.overlayFramebuffer.object.destroyBuffers();
-                    this.overlayFramebuffer = null;
-                }
-                if (this.compositeProgram != 0) GL33C.glDeleteProgram(this.compositeProgram);
-                if (this.compositeVao != 0) GL33C.glDeleteVertexArrays(this.compositeVao);
-                if (this.compositeSampler != 0) GL33C.glDeleteSamplers(this.compositeSampler);
-                if (this.windowPresenter != null) this.windowPresenter.close();
+            if (this.overlayFramebuffer != null) {
+                this.overlayFramebuffer.object.destroyBuffers();
+                this.overlayFramebuffer = null;
             }
+            if (this.compositeProgram != 0) GL33C.glDeleteProgram(this.compositeProgram);
+            if (this.compositeVao != 0) GL33C.glDeleteVertexArrays(this.compositeVao);
+            if (this.compositeSampler != 0) GL33C.glDeleteSamplers(this.compositeSampler);
+            if (this.windowPresenter != null) this.windowPresenter.close();
         }
     }
 
@@ -131,9 +144,9 @@ public class OverlayRenderer implements Closeable {
         if (colorTexture != null) {
             CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
             if (target.hasDepth() && target.getDepthTexture() != null) {
-                encoder.clearColorAndDepthTextures(colorTexture, new org.joml.Vector4f(0), target.getDepthTexture(), 1.0);
+                encoder.clearColorAndDepthTextures(colorTexture, ZERO_CLEAR, target.getDepthTexture(), 1.0);
             } else {
-                encoder.clearColorTexture(colorTexture, new org.joml.Vector4f(0));
+                encoder.clearColorTexture(colorTexture, ZERO_CLEAR);
             }
         }
     }
@@ -184,13 +197,16 @@ public class OverlayRenderer implements Closeable {
         return hasStateContent(this.overlayGuiState);
     }
 
-    private static boolean hasStateContent(GuiRenderState state) {
-        boolean[] present = {false};
-        state.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
-        state.forEachText(text -> present[0] = true);
-        state.forEachItem(item -> present[0] = true);
-        state.forEachPictureInPicture(picture -> present[0] = true);
-        return present[0];
+    private boolean hasStateContent(GuiRenderState state) {
+        contentProbeFlag = false;
+        state.forEachElement(contentProbe::accept, GuiRenderState.TraverseRange.ALL);
+        if (contentProbeFlag) return true;
+        state.forEachText(contentProbe::accept);
+        if (contentProbeFlag) return true;
+        state.forEachItem(contentProbe::accept);
+        if (contentProbeFlag) return true;
+        state.forEachPictureInPicture(contentProbe::accept);
+        return contentProbeFlag;
     }
 
     @NotNull
@@ -278,7 +294,6 @@ public class OverlayRenderer implements Closeable {
             if (!resized && scale == guiScale) return;
             guiScale = scale;
             if (resized) {
-                this.hitboxOverlay.resize(width, height);
                 target.resize(width, height);
             }
             this.guiFrame.invalidate();
@@ -287,19 +302,18 @@ public class OverlayRenderer implements Closeable {
         }
     }
 
-    /** Composites up to two overlay targets in a single GL state save/restore block. */
-    private void renderQuads(RenderTarget first, RenderTarget second) {
-        GlTexture firstTex = first != null && first.getColorTexture() instanceof GlTexture t ? t : null;
-        GlTexture secondTex = second != null && second.getColorTexture() instanceof GlTexture t ? t : null;
-        if (firstTex == null && secondTex == null) return;
+    /** Composites the private GUI overlay onto the screen with minimal GL state changes and scissor cropping. */
+    private void renderQuad(RenderTarget target, OverlayRegion region) {
+        if (!(target.getColorTexture() instanceof GlTexture tex)) return;
         var window = Minecraft.getInstance().getWindow();
         int winW = window.getWidth(), winH = window.getHeight();
         if (winW <= 0 || winH <= 0) return;
+
         int program = GL33C.glGetInteger(GL33C.GL_CURRENT_PROGRAM);
         ensureCompositeProgram();
         int vao = GL33C.glGetInteger(GL33C.GL_VERTEX_ARRAY_BINDING);
         int activeTexture = GL33C.glGetInteger(GL33C.GL_ACTIVE_TEXTURE);
-        GL33C.glActiveTexture(GL33C.GL_TEXTURE0);
+        if (activeTexture != GL33C.GL_TEXTURE0) GL33C.glActiveTexture(GL33C.GL_TEXTURE0);
         int boundTexture = GL33C.glGetInteger(GL33C.GL_TEXTURE_BINDING_2D);
         int framebufferBinding = GL33C.glGetInteger(GL33C.GL_DRAW_FRAMEBUFFER_BINDING);
         int[] viewport = this.viewportScratch;
@@ -320,49 +334,69 @@ public class OverlayRenderer implements Closeable {
         boolean rasterDiscard = GL33C.glIsEnabled(GL33C.GL_RASTERIZER_DISCARD);
         java.nio.ByteBuffer colorMask = this.colorMaskScratch;
         GL33C.glGetBooleanv(GL33C.GL_COLOR_WRITEMASK, colorMask);
+
+        boolean cropScissor = region != null && (region.x() > 0 || region.y() > 0
+            || region.width() < winW || region.height() < winH);
+        int[] savedScissor = null;
+        if (cropScissor) {
+            savedScissor = this.scissorScratch;
+            GL33C.glGetIntegerv(GL33C.GL_SCISSOR_BOX, savedScissor);
+        }
+
+        boolean viewportChanged = viewport[0] != 0 || viewport[1] != 0 || viewport[2] != winW || viewport[3] != winH;
+        boolean maskChanged = colorMask.get(0) == 0 || colorMask.get(1) == 0 || colorMask.get(2) == 0 || colorMask.get(3) == 0;
+        boolean eqChanged = rgbEquation != GL33C.GL_FUNC_ADD || alphaEquation != GL33C.GL_FUNC_ADD;
+        boolean funcChanged = srcRgb != GL33C.GL_SRC_ALPHA || dstRgb != GL33C.GL_ONE_MINUS_SRC_ALPHA
+            || srcAlpha != GL33C.GL_ONE || dstAlpha != GL33C.GL_ONE_MINUS_SRC_ALPHA;
+
         try {
-            GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, 0);
-            GL33C.glViewport(0, 0, winW, winH);
-            GL33C.glDisable(GL33C.GL_DEPTH_TEST);
-            GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
-            GL33C.glDisable(GL33C.GL_STENCIL_TEST);
-            GL33C.glDisable(GL33C.GL_CULL_FACE);
-            GL33C.glDisable(GL33C.GL_COLOR_LOGIC_OP);
-            GL33C.glDisable(GL33C.GL_RASTERIZER_DISCARD);
-            GL33C.glColorMask(true, true, true, true);
-            GL33C.glBindSampler(0, this.compositeSampler);
-            GL33C.glEnable(GL33C.GL_BLEND);
-            GL33C.glBlendEquationSeparate(GL33C.GL_FUNC_ADD, GL33C.GL_FUNC_ADD);
-            GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
+            if (framebufferBinding != 0) GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, 0);
+            if (viewportChanged) GL33C.glViewport(0, 0, winW, winH);
+            if (depth) GL33C.glDisable(GL33C.GL_DEPTH_TEST);
+            if (cropScissor) {
+                if (!scissor) GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
+                GL33C.glScissor(region.x(), winH - region.y() - region.height(), region.width(), region.height());
+            } else if (scissor) {
+                GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
+            }
+            if (stencil) GL33C.glDisable(GL33C.GL_STENCIL_TEST);
+            if (cull) GL33C.glDisable(GL33C.GL_CULL_FACE);
+            if (logicOp) GL33C.glDisable(GL33C.GL_COLOR_LOGIC_OP);
+            if (rasterDiscard) GL33C.glDisable(GL33C.GL_RASTERIZER_DISCARD);
+            if (maskChanged) GL33C.glColorMask(true, true, true, true);
+            if (sampler != this.compositeSampler) GL33C.glBindSampler(0, this.compositeSampler);
+            if (!blend) GL33C.glEnable(GL33C.GL_BLEND);
+            if (eqChanged) GL33C.glBlendEquationSeparate(GL33C.GL_FUNC_ADD, GL33C.GL_FUNC_ADD);
+            if (funcChanged) GL33C.glBlendFuncSeparate(GL33C.GL_SRC_ALPHA, GL33C.GL_ONE_MINUS_SRC_ALPHA,
                     GL33C.GL_ONE, GL33C.GL_ONE_MINUS_SRC_ALPHA);
-            GL33C.glUseProgram(this.compositeProgram);
-            GL33C.glBindVertexArray(this.compositeVao);
-            if (firstTex != null) {
-                GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, firstTex.glId());
-                GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
-            }
-            if (secondTex != null) {
-                GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, secondTex.glId());
-                GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
-            }
+            if (program != this.compositeProgram) GL33C.glUseProgram(this.compositeProgram);
+            if (vao != this.compositeVao) GL33C.glBindVertexArray(this.compositeVao);
+            int glId = tex.glId();
+            if (boundTexture != glId) GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, glId);
+            GL33C.glDrawArrays(GL33C.GL_TRIANGLES, 0, 3);
         } finally {
-            GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, boundTexture);
-            GL33C.glBindSampler(0, sampler);
-            GL33C.glActiveTexture(activeTexture);
-            GL33C.glBindVertexArray(vao);
-            GL33C.glUseProgram(program);
-            GL33C.glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
-            GL33C.glBlendEquationSeparate(rgbEquation, alphaEquation);
-            GL33C.glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
+            if (boundTexture != tex.glId()) GL33C.glBindTexture(GL33C.GL_TEXTURE_2D, boundTexture);
+            if (sampler != this.compositeSampler) GL33C.glBindSampler(0, sampler);
+            if (activeTexture != GL33C.GL_TEXTURE0) GL33C.glActiveTexture(activeTexture);
+            if (vao != this.compositeVao) GL33C.glBindVertexArray(vao);
+            if (program != this.compositeProgram) GL33C.glUseProgram(program);
+            if (funcChanged) GL33C.glBlendFuncSeparate(srcRgb, dstRgb, srcAlpha, dstAlpha);
+            if (eqChanged) GL33C.glBlendEquationSeparate(rgbEquation, alphaEquation);
+            if (maskChanged) GL33C.glColorMask(colorMask.get(0) != 0, colorMask.get(1) != 0, colorMask.get(2) != 0, colorMask.get(3) != 0);
             if (cull) GL33C.glEnable(GL33C.GL_CULL_FACE);
             if (logicOp) GL33C.glEnable(GL33C.GL_COLOR_LOGIC_OP);
             if (rasterDiscard) GL33C.glEnable(GL33C.GL_RASTERIZER_DISCARD);
             if (!blend) GL33C.glDisable(GL33C.GL_BLEND);
             if (depth) GL33C.glEnable(GL33C.GL_DEPTH_TEST);
-            if (scissor) GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
+            if (cropScissor) {
+                GL33C.glScissor(savedScissor[0], savedScissor[1], savedScissor[2], savedScissor[3]);
+                if (!scissor) GL33C.glDisable(GL33C.GL_SCISSOR_TEST);
+            } else if (scissor) {
+                GL33C.glEnable(GL33C.GL_SCISSOR_TEST);
+            }
             if (stencil) GL33C.glEnable(GL33C.GL_STENCIL_TEST);
-            GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, framebufferBinding);
-            GL33C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            if (framebufferBinding != 0) GL33C.glBindFramebuffer(GL33C.GL_DRAW_FRAMEBUFFER, framebufferBinding);
+            if (viewportChanged) GL33C.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         }
     }
 
@@ -410,7 +444,6 @@ public class OverlayRenderer implements Closeable {
     }
 
     public void beginFrame() {
-        this.hitboxOverlay.beginFrame();
         if (this.overlayFramebuffer != null) {
             // Self-heal if a fullscreen/windowed toggle or minimize restore skipped resizeGui().
             Minecraft mc = Minecraft.getInstance();
@@ -420,21 +453,21 @@ public class OverlayRenderer implements Closeable {
                     || mc.getWindow().getGuiScale() != this.guiScale)) {
                 onResolutionChanged(mc);
             }
-            GuiContext context = this.currentGuiContext();
             this.guiFrame.beginFrame(false);
-            updateGuiContext(context);
+            updateGuiContext(mc);
             this.resetGuiExtraction();
         }
     }
 
     /** Cached HUD frames must reuse the last completed target rather than draw an empty one. */
     public boolean shouldRenderGui() {
-        GuiContext context = this.currentGuiContext();
-        updateGuiContext(context);
+        updateGuiContext(Minecraft.getInstance());
         boolean content = this.hasOverlayContent();
         long now = System.nanoTime();
         if (backend == OverlayBackend.OPENGL_SWAP) {
-            return this.guiFrame.shouldRenderSteady(content, now);
+            if (!this.guiFrame.shouldRenderSteady(content, now)) return false;
+            nextGuiRegion = content ? guiBounds(overlayGuiState) : null;
+            return true;
         }
         boolean render = this.guiFrame.shouldRender(content, now);
         if (content) {
@@ -456,10 +489,32 @@ public class OverlayRenderer implements Closeable {
         return true;
     }
 
-    private void updateGuiContext(GuiContext context) {
-        if (context.equals(guiContext)) return;
-        queuedGuiState.reset(); queuedGui = false;
-        if (context.sameSurface(guiContext)) {
+    private void updateGuiContext(Minecraft minecraft) {
+        Object level = minecraft.level;
+        Object screen = minecraft.gui.screen();
+        Object overlay = minecraft.gui.overlay();
+        boolean hideGui = minecraft.gui.hud.isHidden();
+        boolean playerList = minecraft.options.keyPlayerList.isDown();
+        boolean debug = minecraft.getDebugOverlay().showDebugScreen();
+        boolean shield = livehider.client.PrivacyShield.active();
+        if (ctxInitialized && level == ctxLevel && screen == ctxScreen && overlay == ctxOverlay
+                && hideGui == ctxHideGui && playerList == ctxPlayerList && debug == ctxDebug && shield == ctxShield) {
+            return;
+        }
+        boolean sameSurface = ctxInitialized && level == ctxLevel && screen == ctxScreen
+            && overlay == ctxOverlay && hideGui == ctxHideGui && shield == ctxShield;
+        ctxInitialized = true;
+        ctxLevel = level;
+        ctxScreen = screen;
+        ctxOverlay = overlay;
+        ctxHideGui = hideGui;
+        ctxPlayerList = playerList;
+        ctxDebug = debug;
+        ctxShield = shield;
+        ctxVersion++;
+        queuedGuiState.reset();
+        queuedGui = false;
+        if (sameSurface) {
             // Keep the complete old TAB/chat snapshot until its replacement reaches Windows.
             guiFrame.requestUpdate();
             if (windowPresenter != null) windowPresenter.refresh();
@@ -467,31 +522,22 @@ public class OverlayRenderer implements Closeable {
             guiFrame.invalidate();
             if (windowPresenter != null) windowPresenter.invalidate();
         }
-        guiContext = context;
+    }
+
+    private boolean matchesCurrentContext(long expectedVersion) {
+        updateGuiContext(Minecraft.getInstance());
+        return ctxVersion == expectedVersion;
     }
 
     private OverlayRegion guiBounds(GuiRenderState state) {
-        var bounds = new OverlayRegion.Bounds();
-        java.util.function.Consumer<net.minecraft.client.renderer.state.gui.ScreenArea> include = area -> {
-            var rectangle = area.bounds();
-            if (rectangle == null) bounds.unknown();
-            else bounds.include(rectangle.left(), rectangle.top(), rectangle.right(), rectangle.bottom());
-        };
-        state.forEachElement(include::accept, GuiRenderState.TraverseRange.ALL);
-        state.forEachText(include::accept);
+        boundsScratch.reset();
+        state.forEachElement(boundsCollector::accept, GuiRenderState.TraverseRange.ALL);
+        state.forEachText(boundsCollector::accept);
         // Item/PiP renderers can draw outside their nominal icon area. Preserve them conservatively.
-        state.forEachItem(item -> bounds.unknown());
-        state.forEachPictureInPicture(picture -> bounds.unknown());
+        state.forEachItem(unknownBoundsCollector::accept);
+        state.forEachPictureInPicture(unknownBoundsCollector::accept);
         var window = Minecraft.getInstance().getWindow();
-        return bounds.pixels(window.getWidth(), window.getHeight(), window.getGuiScale());
-    }
-
-    private GuiContext currentGuiContext() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return new GuiContext(minecraft.level, minecraft.gui.screen(), minecraft.gui.overlay(),
-            minecraft.gui.hud.isHidden(), minecraft.options.keyPlayerList.isDown(),
-            minecraft.getDebugOverlay().showDebugScreen(),
-            livehider.client.PrivacyShield.active());
+        return boundsScratch.pixels(window.getWidth(), window.getHeight(), window.getGuiScale());
     }
 
     private void resetGuiExtraction() {
@@ -505,24 +551,25 @@ public class OverlayRenderer implements Closeable {
     public void renderFrame() {
         // Other windows/contexts can swap too (for example a client's embedded browser).
         if (this.closed || !LiveHider.getIsInitialized() || !RenderSystem.isOnRenderThread()) return;
+        Minecraft minecraft = Minecraft.getInstance();
         if (backend == OverlayBackend.OPENGL_SWAP
-                && SDLVideo.SDL_GL_GetCurrentWindow() != Minecraft.getInstance().getWindow().handle()) return;
-        updateGuiContext(this.currentGuiContext());
-        RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
+                && SDLVideo.SDL_GL_GetCurrentWindow() != minecraft.getWindow().handle()) return;
+        updateGuiContext(minecraft);
         if (backend == OverlayBackend.VULKAN_WINDOW) {
-            GuiContext snapshot = this.currentGuiContext();
+            long snapshotVersion = ctxVersion;
             boolean presentable = this.overlayFramebuffer != null && guiFrame.canPresent();
             boolean presentGui = presentable && guiRegion != null;
-            windowPresenter.present(presentGui ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
-                () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
+            windowPresenter.present(presentGui ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(),
+                () -> !this.closed && LiveHider.getIsInitialized() && matchesCurrentContext(snapshotVersion));
             if (presentable) this.guiFrame.markPresented(System.nanoTime());
             return;
         }
-        RenderTarget guiTarget = this.overlayFramebuffer != null && this.guiFrame.canPresent()
-                ? this.overlayFramebuffer.object : null;
-        if (hitboxes != null || guiTarget != null) {
-            renderQuads(hitboxes, guiTarget);
-            if (guiTarget != null) this.guiFrame.markPresented(System.nanoTime());
+        if (this.overlayFramebuffer != null && this.guiFrame.canPresent()) {
+            // Skip OpenGL composite & all glGet queries completely when the overlay target holds no visible pixels.
+            if (this.guiFrame.holdsContent() && this.guiRegion != null) {
+                renderQuad(this.overlayFramebuffer.object, this.guiRegion);
+            }
+            this.guiFrame.markPresented(System.nanoTime());
         }
     }
 
@@ -533,13 +580,6 @@ public class OverlayRenderer implements Closeable {
         } catch (RuntimeException | LinkageError error) {
             if (windowPresenter != null) windowPresenter.invalidate();
             LiveHider.reportOverlayFailure("PRIVATE_WINDOW_FAILED");
-        }
-    }
-
-    private record GuiContext(Object level, Object screen, Object overlay, boolean hideGui, boolean playerList, boolean debug, boolean shield) {
-        boolean sameSurface(GuiContext other) {
-            return other != null && level == other.level && screen == other.screen && overlay == other.overlay
-                && hideGui == other.hideGui && shield == other.shield;
         }
     }
 }

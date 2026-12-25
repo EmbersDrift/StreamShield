@@ -73,7 +73,16 @@ public final class LiveHider {
 
     /** Called on the render thread before GUI extraction each frame. */
     public static void beginOverlayFrame() {
-        if (!getIsInitialized()) disposeRenderer();
+        // Lock-free fast-path during steady gameplay (99.99% of frames).
+        if (getIsInitialized()) {
+            try {
+                renderer.beginFrame();
+            } catch (RuntimeException | LinkageError error) {
+                reportOverlayFailure("FRAME_PREPARE_FAILED");
+            }
+            return;
+        }
+        disposeRenderer();
         Minecraft minecraft = Minecraft.getInstance();
         boolean windowReady = minecraft.getWindow().getWidth() > 0 && minecraft.getWindow().getHeight() > 0;
         if (windowReady && LIFECYCLE.beginAttempt(OverlayHook.isPlatformSupported(),

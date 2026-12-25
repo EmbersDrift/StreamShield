@@ -10,8 +10,8 @@ import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.resources.Identifier;
 
 /**
- * RenderPipeline used by the Vulkan private-window compositor to blend multiple private layers
- * (hitboxes + GUI) into a single premultiplied-alpha RGBA8 target before GPU readback.
+ * RenderPipeline used by the Vulkan private-window compositor to scale or composite private
+ * overlay targets into a premultiplied-alpha RGBA8 target before GPU readback.
  */
 public final class OverlayPipelines {
     public static final RenderPipeline WINDOW_COMPOSITE =
