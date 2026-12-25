@@ -106,7 +106,11 @@ final class WindowOverlayPresenter implements AutoCloseable {
         readbackBytes += size;
         encoder.copyTextureToBuffer(source.getColorTexture(), buffer, 0L, () -> {
             pending = false;
-            if (closed || buffer.isClosed() || ticket != generation || !stillCurrent.getAsBoolean()
+            if (closed) {
+                if (!buffer.isClosed()) buffer.close();
+                return;
+            }
+            if (buffer.isClosed() || ticket != generation || !stillCurrent.getAsBoolean()
                     || width != mc.getWindow().getWidth() || height != mc.getWindow().getHeight()) return;
             try (var mapped = buffer.map(true, false)) {
                 if (window.display(mapped.data(), region.width(), region.height(), region.x(), region.y())) {
@@ -144,7 +148,7 @@ final class WindowOverlayPresenter implements AutoCloseable {
         try {
             window.close();
         } finally {
-            if (readback != null) readback.close();
+            if (!pending && readback != null && !readback.isClosed()) readback.close();
             if (composed != null) composed.destroyBuffers();
             readback = null;
             composed = null;
