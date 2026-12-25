@@ -24,7 +24,7 @@ public final class ScoreboardSamples {
                 add(new Sample(Component.literal(text).setStyle(style), ScoreboardUnicodeKey.encodeGlyph(font.id(), text)));
             }
             return Optional.empty();
-        }, Style.EMPTY);
+        }, Boolean.TRUE, Style.EMPTY);
     }
     private static void add(Sample sample) {
         samples.put(sample.key(), sample);

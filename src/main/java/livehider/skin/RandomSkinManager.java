@@ -8,7 +8,8 @@ import livehider.LiveHiderConfig;
 import livehider.mixin.accessor.SkinManagerInvoker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.SkinManager;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.PlayerModelType;
@@ -214,18 +215,14 @@ public final class RandomSkinManager {
         java.util.concurrent.CompletableFuture<PlayerSkin> result = new java.util.concurrent.CompletableFuture<>();
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.execute(() -> {
-            NativeImage image = null;
-            try {
-                image = NativeImage.read(bytes);
+            try (NativeImage image = NativeImage.read(bytes)) {
                 if (image.getWidth() != 64 || image.getHeight() != 64) {
                     throw new IllegalArgumentException("Skin image must be 64x64");
                 }
                 Identifier textureId = Identifier.fromNamespaceAndPath("live_hider",
                     "remote_skin/" + Integer.toUnsignedString((assignment.sourceKey + '\u0000' + assignment.candidate).hashCode()));
-                DynamicTexture dynamicTexture = new DynamicTexture(() -> "Live Hider remote skin", image);
-                dynamicTexture.upload();
-                minecraft.getTextureManager().register(textureId, dynamicTexture);
-                image = null; // DynamicTexture now owns and closes the image.
+                TextureResources resources = TextureResources.from2dImage(() -> "Live Hider remote skin", image);
+                minecraft.getTextureManager().registerProvider(textureId, new ExternalTextureProvider(resources));
                 ClientAsset.Texture texture = new ClientAsset.Texture() {
                     @Override public Identifier id() { return textureId; }
                     @Override public Identifier texturePath() { return textureId; }
@@ -233,7 +230,6 @@ public final class RandomSkinManager {
                 PlayerSkin fallback = SkinOverride.getSteveSkin();
                 result.complete(PlayerSkin.insecure(texture, fallback.cape(), fallback.elytra(), PlayerModelType.WIDE));
             } catch (Throwable error) {
-                if (image != null) image.close();
                 result.completeExceptionally(error);
             }
         });

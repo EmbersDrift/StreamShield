@@ -73,7 +73,7 @@ public final class ScoreboardDiagnostics {
             segment.addProperty("strikethrough", style.isStrikethrough());
             segments.add(segment);
             return Optional.empty();
-        }, Style.EMPTY);
+        }, Boolean.TRUE, Style.EMPTY);
         report.addProperty("text", flat.toString());
         report.addProperty("formatStripped", LegacyFormatCodes.strip(flat.toString()));
         report.addProperty("unicodeMatchKey", ScoreboardUnicodeKey.encode(LegacyFormatCodes.strip(flat.toString())));

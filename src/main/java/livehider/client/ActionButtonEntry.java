@@ -13,7 +13,7 @@ import java.util.function.BooleanSupplier;
  * A Cloth Config list entry that renders a vanilla {@link Button}; clicking it invokes
  * {@code onClick}. Used for the scoreboard "add rule" and per-rule "delete" actions. The button is
  * returned from {@link #children()} so the container forwards mouse/keyboard to it, and it is drawn in
- * {@link #extractRenderState(GuiGraphicsExtractor, int, int, int, int, int, int, int, boolean, float)}.
+ * {@link #extractRenderState(GuiGraphicsExtractor, int, int, int, int, int, boolean)}.
  */
 public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
     private final Component buttonText;
@@ -85,7 +85,7 @@ public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int index, int top, int left, int width, int itemHeight, int mouseX, int mouseY, boolean hovered, float partialTicks) {
+    public void extractRenderState(GuiGraphicsExtractor graphics, int index, int top, int left, int width, int itemHeight, boolean hovered) {
         lastLeft = left;
         lastTop = top;
         lastWidth = width;
@@ -101,7 +101,7 @@ public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
             button.setWidth(w);
         }
         button.active = enabled.getAsBoolean();
-        button.extractRenderState(graphics, mouseX, mouseY, partialTicks);
+        button.extractRenderState(graphics);
     }
 
     @Override

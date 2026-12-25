@@ -1,5 +1,7 @@
 package livehider.text;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.UnaryOperator;
 import livehider.LiveHiderConfig;
 import net.minecraft.network.chat.Component;
@@ -19,15 +21,18 @@ public final class SignTextFilter {
     static SignText rewrite(SignText text, boolean filtered, boolean blank, boolean filter,
                             UnaryOperator<Component> rewrite) {
         if (!blank && !filter) return text;
-        SignText display = text;
+        List<Component> messages = new ArrayList<>(text.getMessages(filtered));
+        boolean changed = false;
         for (int line = 0; line < SignText.LINES; line++) {
-            Component source = text.getMessage(line, filtered);
+            Component source = messages.get(line);
             Component replacement = blank ? Component.empty() : rewrite.apply(source);
             if (!replacement.equals(source)) {
-                // Update only the display copy. Both arrays use the selected filtering variant.
-                display = display.setMessage(line, replacement);
+                // Update only the display copy. Both lists use the selected filtering variant.
+                messages.set(line, replacement);
+                changed = true;
             }
         }
-        return display;
+        return changed ? new SignText(List.copyOf(messages), List.copyOf(messages),
+            text.getColor(), text.hasGlowingText()) : text;
     }
 }

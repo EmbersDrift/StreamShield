@@ -38,7 +38,7 @@ class StyledScoreboardTextTest {
             .append(Component.literal("\ue002").setStyle(iconStyle));
         var result = rewrite(source, "secret", "safe");
         assertEquals("\ue001 safe \ue002", result.getString());
-        result.visit((style, text) -> {
+        result.visitWithoutResult((style, text) -> {
             if (text.contains("\ue001") || text.contains("\ue002")) assertEquals(iconStyle, style);
             if (text.equals("safe")) assertEquals(firstStyle.applyTo(iconStyle), style);
             return Optional.empty();

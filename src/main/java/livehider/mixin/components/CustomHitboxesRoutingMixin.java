@@ -5,7 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import livehider.LiveHider;
 import livehider.component.AllDefaultOverlayComponents;
 import livehider.overlay.OverlayRenderer;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -19,9 +19,9 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(targets = "walksy.customhitboxes.render.vertex.HitboxRenderer", remap = false)
 public abstract class CustomHitboxesRoutingMixin {
     @WrapOperation(method = "*", at = @At(value = "INVOKE",
-            target = "Lnet/fabricmc/fabric/api/client/rendering/v1/level/LevelRenderContext;submitNodeCollector()Lnet/minecraft/client/renderer/SubmitNodeCollector;"),
+            target = "Lnet/fabricmc/fabric/api/client/rendering/v1/level/LevelSubmitContext;submitNodeCollector()Lnet/minecraft/client/renderer/SubmitNodeCollector;"),
             require = 0)
-    private SubmitNodeCollector liveHider$routeCustomHitboxes(LevelRenderContext context,
+    private SubmitNodeCollector liveHider$routeCustomHitboxes(LevelSubmitContext context,
                                                               Operation<SubmitNodeCollector> original) {
         OverlayRenderer renderer = LiveHider.getRenderer();
         if (renderer != null && AllDefaultOverlayComponents.hitboxes.isOverlayEnabled()) {

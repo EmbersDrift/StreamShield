@@ -1,7 +1,7 @@
 package livehider.smoke.mixin;
 
 import net.minecraft.client.Minecraft;
-import org.lwjgl.glfw.GLFW;
+import org.lwjgl.sdl.SDLVideo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -13,8 +13,8 @@ abstract class ProbeTitleMixin {
     @Inject(method = "updateTitle()V", at = @At("RETURN"))
     private void keepSyntheticTitle(CallbackInfo ci) {
         if (Boolean.getBoolean("streamshield.smoke")) {
-            GLFW.glfwSetWindowTitle(((Minecraft) (Object) this).getWindow().handle(),
-                "StreamShield Synthetic Probe - Minecraft 26.2");
+            SDLVideo.SDL_SetWindowTitle(((Minecraft) (Object) this).getWindow().handle(),
+                "StreamShield Synthetic Probe - Minecraft 26.4");
         }
     }
 }

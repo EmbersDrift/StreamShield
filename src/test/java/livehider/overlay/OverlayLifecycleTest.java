@@ -68,6 +68,18 @@ class OverlayLifecycleTest {
         assertFalse(lifecycle.retry());
     }
 
+    @Test void unsupportedBackendIsTerminalAndRecordsCode() {
+        OverlayLifecycle lifecycle = new OverlayLifecycle();
+        lifecycle.resourcesLoaded();
+        assertTrue(lifecycle.beginAttempt(true, false));
+        assertTrue(lifecycle.unsupported("VULKAN_UNSUPPORTED"));
+        assertFalse(lifecycle.unsupported("UNSUPPORTED_BACKEND"));
+        assertEquals(OverlayLifecycle.State.UNSUPPORTED, lifecycle.state());
+        assertEquals("VULKAN_UNSUPPORTED", lifecycle.failureCode());
+        assertFalse(lifecycle.retry());
+        assertFalse(lifecycle.beginAttempt(true, false));
+    }
+
     @Test void shutdownCannotBeReactivatedByLateResourceCallback() {
         OverlayLifecycle lifecycle = new OverlayLifecycle();
         lifecycle.close();

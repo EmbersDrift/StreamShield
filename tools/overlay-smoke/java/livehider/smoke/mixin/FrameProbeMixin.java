@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class FrameProbeMixin {
-    @Inject(method = "render(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("RETURN"))
+    @Inject(method = "render()V", at = @At("RETURN"))
     private void countFrame(CallbackInfo ci) {
         OverlaySmoke.recordFrame();
     }

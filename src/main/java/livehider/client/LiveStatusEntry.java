@@ -34,7 +34,7 @@ final class LiveStatusEntry extends AbstractConfigListEntry<Void> {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int index, int top, int left,
-            int width, int itemHeight, int mouseX, int mouseY, boolean hovered, float partialTicks) {
+            int width, int itemHeight, boolean hovered) {
         refresh(width);
         int y = top + 5;
         for (FormattedCharSequence line : lines) {

@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  */
 @Mixin(ChatScreen.class)
 public class ChatScreenMixin {
-    @ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V", at = @At("HEAD"), argsOnly = true, index = 1)
+    @ModifyVariable(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), argsOnly = true, index = 1)
     private GuiGraphicsExtractor drawStart(GuiGraphicsExtractor value) {
         return LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.chatBar, value);
     }

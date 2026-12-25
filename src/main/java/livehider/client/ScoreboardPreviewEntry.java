@@ -23,7 +23,7 @@ final class ScoreboardPreviewEntry extends AbstractConfigListEntry<Void> {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int index, int top, int left,
-            int width, int itemHeight, int mouseX, int mouseY, boolean hovered, float partialTicks) {
+            int width, int itemHeight, boolean hovered) {
         String value = key.get();
         if (preview == null || !Objects.equals(value, lastKey)) {
             lastKey = value;

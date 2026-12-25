@@ -89,11 +89,11 @@ class SafeTextTest {
 
     private static List<Run> runs(Component text) {
         List<Run> result = new ArrayList<>();
-        text.visit((style, value) -> {
+        text.visitWithoutResult((style, value) -> {
             if (!value.isEmpty()) {
                 result.add(new Run(value, style));
             }
-            return Optional.<Void>empty();
+            return Optional.empty();
         }, Style.EMPTY);
         return result;
     }

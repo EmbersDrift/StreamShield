@@ -23,7 +23,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
  */
 @Mixin(Hud.class)
 public class GuiMixin {
-    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("TAIL"))
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("TAIL"))
     private void observeHudExtraction(CallbackInfo ci) {
         var renderer = LiveHider.getRenderer();
         if (renderer != null) renderer.markGuiExtraction();
@@ -49,7 +49,7 @@ public class GuiMixin {
     }
 
     @ModifyVariable(
-        method = "extractOverlayMessage(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+        method = "extractOverlayMessage(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
         at = @At("HEAD"),
         argsOnly = true
     )
@@ -57,18 +57,18 @@ public class GuiMixin {
         return LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.actionbar, value);
     }
 
-    @ModifyVariable(method = "extractTitle(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("HEAD"), argsOnly = true)
+    @ModifyVariable(method = "extractTitle(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), argsOnly = true)
     private GuiGraphicsExtractor drawStartTitleSubtitle(GuiGraphicsExtractor value) {
         return LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.titleSubtitle, value);
     }
 
-    @ModifyVariable(method = "extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("HEAD"), argsOnly = true)
+    @ModifyVariable(method = "extractEffects(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V", at = @At("HEAD"), argsOnly = true)
     private GuiGraphicsExtractor drawStartEffects(GuiGraphicsExtractor value) {
         return LiveHider.getAPI().getGuiGraphics(AllDefaultOverlayComponents.effects, value);
     }
 
     @ModifyVariable(
-        method = "extractHotbarAndDecorations(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V",
+        method = "extractHotbarAndDecorations(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
         at = @At("HEAD"),
         argsOnly = true
     )

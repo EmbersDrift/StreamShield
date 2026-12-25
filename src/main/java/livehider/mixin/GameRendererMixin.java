@@ -8,7 +8,6 @@ import livehider.LiveHider;
 import livehider.LiveHiderConfig;
 import livehider.mixin.accessor.GuiGraphicsAccessor;
 import livehider.overlay.OverlayRenderer;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -28,18 +27,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
     @Shadow @Final private Minecraft minecraft;
-    @Inject(method = "render(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("RETURN"))
-    private void presentPrivateWindow(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
-        // Compose the private window on the render thread before the main frame is presented.
-        // This pass never writes into the game's present image.
-        OverlayRenderer renderer = LiveHider.getRenderer();
-        if (renderer != null) renderer.presentVulkanFrame();
-    }
     @Inject(
-        method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+        method = "render()V",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V", shift = Shift.BEFORE)
     )
-    private void renderTestIcon(DeltaTracker deltaTracker, boolean renderLevel, CallbackInfo ci) {
+    private void renderTestIcon(CallbackInfo ci) {
         if (LiveHider.getIsInitialized()) {
             GuiGraphicsExtractor overlayGraphics = LiveHider.getAPI().getOverlayGuiGraphics();
             if (overlayGraphics != null && ((GuiGraphicsAccessor) overlayGraphics).getPendingCursor() != CursorType.DEFAULT) {
@@ -59,7 +51,7 @@ public abstract class GameRendererMixin {
     }
 
     @WrapOperation(
-        method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
+        method = "render()V",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V")
     )
     private void wrapGuiRendering(GuiRenderer instance, Operation<Void> original) {

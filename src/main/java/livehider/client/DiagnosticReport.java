@@ -14,7 +14,7 @@ final class DiagnosticReport {
         "NONE", "UNSUPPORTED_PLATFORM", "INITIALIZATION_FAILED", "FRAME_PREPARE_FAILED",
         "GUI_RENDER_FAILED", "HITBOX_RENDER_FAILED", "COMPOSITE_FAILED", "RESIZE_FAILED", "RESOURCE_RELOAD_FAILED",
         "MH_INITIALIZE_FAILED", "MH_CREATE_FAILED", "MH_ENABLE_FAILED", "MH_REMOVE_FAILED",
-        "NATIVE_LIBRARY_FAILED", "NATIVE_SYMBOL_MISSING", "UNSUPPORTED_BACKEND", "PRIVATE_WINDOW_FAILED");
+        "NATIVE_LIBRARY_FAILED", "NATIVE_SYMBOL_MISSING", "UNSUPPORTED_BACKEND", "VULKAN_UNSUPPORTED");
     private static final String[] SETTINGS = {
         "configurationAvailable", "anonymizeNames", "sanitizeChatInput", "redactEnabled",
         "filterSignText", "hideSignText",
@@ -74,7 +74,7 @@ final class DiagnosticReport {
         overlay.addProperty("status", status(string(sourceOverlay, "status")));
         overlay.addProperty("failureCode", failureCode(string(sourceOverlay, "failureCode")));
         String backend = string(sourceOverlay, "backend");
-        overlay.addProperty("backend", Set.of("WAITING", "OPENGL_SWAP", "VULKAN_WINDOW", "UNSUPPORTED").contains(
+        overlay.addProperty("backend", Set.of("WAITING", "OPENGL_SWAP", "VULKAN_UNSUPPORTED", "UNSUPPORTED").contains(
             backend == null ? "" : backend) ? backend : "UNKNOWN");
         overlay.addProperty("obsCaptureAutomaticallyVerified", false);
         report.add("overlay", overlay);

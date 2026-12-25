@@ -87,7 +87,7 @@ class DiagnosticReportTest {
         JsonObject overlay = new JsonObject();
         overlay.addProperty("status", "FAILED");
         overlay.addProperty("failureCode", "MH_ENABLE_FAILED");
-        overlay.addProperty("backend", "VULKAN_WINDOW");
+        overlay.addProperty("backend", "VULKAN_UNSUPPORTED");
         snapshot.add("overlay", overlay);
 
         JsonObject output = JsonParser.parseString(DiagnosticReport.serialize(snapshot)).getAsJsonObject();
@@ -97,7 +97,7 @@ class DiagnosticReportTest {
         assertEquals(25, output.getAsJsonObject("runtime").get("javaFeature").getAsInt());
         assertEquals("FAILED", output.getAsJsonObject("overlay").get("status").getAsString());
         assertEquals("MH_ENABLE_FAILED", output.getAsJsonObject("overlay").get("failureCode").getAsString());
-        assertEquals("VULKAN_WINDOW", output.getAsJsonObject("overlay").get("backend").getAsString());
+        assertEquals("VULKAN_UNSUPPORTED", output.getAsJsonObject("overlay").get("backend").getAsString());
     }
 
     @Test

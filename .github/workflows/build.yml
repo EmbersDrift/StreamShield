@@ -2,10 +2,10 @@ name: Build & Release
 
 on:
   push:
-    branches: [ 'mc/26.2' ]
+    branches: [ 'mc/26.4' ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ 'mc/26.2' ]
+    branches: [ 'mc/26.4' ]
   workflow_dispatch:
 
 permissions:

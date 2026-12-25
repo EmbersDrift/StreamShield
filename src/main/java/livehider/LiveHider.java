@@ -8,7 +8,6 @@ import livehider.overlay.OverlayHook;
 import livehider.overlay.OverlayHookException;
 import livehider.overlay.OverlayLifecycle;
 import livehider.overlay.OverlayRenderer;
-import livehider.overlay.OverlayPipelines;
 import livehider.overlay.OverlayUtils;
 import livehider.text.Redactor;
 import net.minecraft.client.Minecraft;
@@ -46,7 +45,6 @@ public final class LiveHider {
     public static OverlayRenderer getRenderer() { return getIsInitialized() ? renderer : null; }
 
     public static void init() {
-        OverlayPipelines.initialize();
         LiveHiderConfig.init();
         AllDefaultOverlayComponents.init();
         LiveHiderConfig.ensureFile();
@@ -100,7 +98,11 @@ public final class LiveHider {
         } catch (Throwable error) {
             String code = error instanceof OverlayHookException hookError
                 ? hookError.getCode() : "INITIALIZATION_FAILED";
-            reportOverlayFailure(code);
+            if ("VULKAN_UNSUPPORTED".equals(code) || "UNSUPPORTED_BACKEND".equals(code)) {
+                reportOverlayUnsupported(code);
+            } else {
+                reportOverlayFailure(code);
+            }
             disposeRenderer();
         }
     }
@@ -112,6 +114,18 @@ public final class LiveHider {
             LOGGER.error("StreamShield overlay unavailable: {}", code);
             OverlayUtils.showToast(Component.literal("StreamShield overlay unavailable"),
                 Component.literal(code + " - open the pre-stream check."));
+        }
+    }
+
+    public static void reportOverlayUnsupported(String code) {
+        if (LIFECYCLE.unsupported(code)) {
+            api = new DummyOverlayAPI();
+            LOGGER.warn("StreamShield OBS overlay disabled on unsupported graphics backend: {}. Switch Video Settings -> Graphics API to Prefer OpenGL for OBS overlay; text/skin privacy remains active.", code);
+            Component title = Component.translatable("live_hider.toast.overlay_unsupported.title");
+            Component body = Component.translatable("VULKAN_UNSUPPORTED".equals(code)
+                ? "live_hider.toast.overlay_unsupported.vulkan"
+                : "live_hider.toast.overlay_unsupported.other");
+            OverlayUtils.showToast(title, body);
         }
     }
 

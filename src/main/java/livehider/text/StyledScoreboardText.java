@@ -19,12 +19,12 @@ final class StyledScoreboardText {
 
     StyledScoreboardText(Component original) {
         this.original = original;
-        original.visit((style, text) -> {
+        original.visitWithoutResult((style, text) -> {
             if (text.indexOf('\u00a7') < 0) {
                 add(text, style);
             } else {
                 // Only section codes are source formatting; ampersands in server text are literal.
-                SafeText.parseLegacyFormatting(text.replace("&", "&&"), style).visit((parsedStyle, value) -> {
+                SafeText.parseLegacyFormatting(text.replace("&", "&&"), style).visitWithoutResult((parsedStyle, value) -> {
                     add(value, parsedStyle);
                     return Optional.empty();
                 }, Style.EMPTY);
