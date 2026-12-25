@@ -237,6 +237,14 @@ public final class OverlaySmoke implements ClientModInitializer {
                     (com.sun.jna.Pointer) field(nativeWindow, "window"))
                 && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff,
                 "cachedHudReappearsAfterFocusReturnsWithoutNewExtraction");
+            var ownerHwnd = (com.sun.jna.Pointer) field(nativeWindow, "owner");
+            var overlayHwnd = (com.sun.jna.Pointer) field(nativeWindow, "window");
+            Focus.INSTANCE.SendMessageW(ownerHwnd, 0x0231, null, null);
+            boolean hiddenDuringDrag = !livehider.overlay.platform.CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(overlayHwnd);
+            Focus.INSTANCE.SendMessageW(ownerHwnd, 0x0232, null, null);
+            boolean restoredAfterDrag = livehider.overlay.platform.CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(overlayHwnd)
+                && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff;
+            require(hiddenDuringDrag && restoredAfterDrag, "privateWindowHidesDuringDragAndRestoresOnRelease");
             int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
             syntheticSecondaryLayer = new com.mojang.blaze3d.pipeline.TextureTarget(
                 "Smoke synthetic layer", w, h, false, com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
@@ -501,6 +509,7 @@ public final class OverlaySmoke implements ClientModInitializer {
         boolean AttachThreadInput(int first, int second, boolean attach);
         boolean SetForegroundWindow(com.sun.jna.Pointer window);
         boolean BringWindowToTop(com.sun.jna.Pointer window);
+        com.sun.jna.Pointer SendMessageW(com.sun.jna.Pointer window, int msg, com.sun.jna.Pointer wParam, com.sun.jna.Pointer lParam);
     }
     public interface ThreadId extends com.sun.jna.win32.StdCallLibrary {
         ThreadId INSTANCE = com.sun.jna.Native.load("kernel32", ThreadId.class);
