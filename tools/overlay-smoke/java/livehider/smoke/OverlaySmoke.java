@@ -32,11 +32,12 @@ public final class OverlaySmoke implements ClientModInitializer {
     private final JsonObject result = new JsonObject();
     private final Path directory = FabricLoader.getInstance().getGameDir();
     private int phase, ticks;
-    private boolean localGl, screenshotPending;
+    private boolean localGl, screenshotPending, reloadStarted, reloadFinished;
     private long started = System.nanoTime();
     private static int controlTick;
     private static OverlaySmoke active;
     private long flickerChecks, flickerBlankFrames;
+    private com.mojang.blaze3d.pipeline.RenderTarget syntheticHitboxLayer;
     private static final java.util.List<Long> frameIntervals = new java.util.ArrayList<>();
     private static long previousFrame;
     private long benchmarkStageStarted;
@@ -72,6 +73,7 @@ public final class OverlaySmoke implements ClientModInitializer {
         if (System.nanoTime() - started > 150_000_000_000L) throw new IllegalStateException("Smoke timeout");
         if (!LiveHider.getIsInitialized()) {
             if ("FAILED".equals(LiveHider.getOverlayStatus())) throw new IllegalStateException(LiveHider.getOverlayFailureCode());
+            if (phase == 9) reloadStarted = true;
             return;
         }
         if (Boolean.getBoolean("streamshield.smoke.benchmark")) {
@@ -128,6 +130,7 @@ public final class OverlaySmoke implements ClientModInitializer {
         controlTick++;
         if (phase == 1 && ticks == 10) focusProbe(mc);
         if (phase == 6 && ticks == 5) focusProbe(mc);
+        if (phase == 7 && ticks == 5) focusProbe(mc);
         if (phase == 1) mc.options.keyPlayerList.setDown((ticks / 10) % 2 == 0);
         if (phase == 1 && ticks == 30) {
             capture(mc, false, "hudMainTargetExcludesPrivateLayer");
@@ -207,7 +210,9 @@ public final class OverlaySmoke implements ClientModInitializer {
                 mc.gui.setScreen(new OneShotScreen());
                 focusProbe(mc);
                 phase = 4; ticks = 0;
-            } else finish(mc);
+            } else {
+                phase = 8; ticks = 0;
+            }
         } else if (phase == 4 && ticks >= 20) {
             Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
             int color = nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff;
@@ -232,7 +237,95 @@ public final class OverlaySmoke implements ClientModInitializer {
                     (com.sun.jna.Pointer) field(nativeWindow, "window"))
                 && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff,
                 "cachedHudReappearsAfterFocusReturnsWithoutNewExtraction");
-            finish(mc);
+            int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
+            syntheticHitboxLayer = new com.mojang.blaze3d.pipeline.TextureTarget(
+                "Smoke synthetic hitbox", w, h, false, com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
+            com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
+                syntheticHitboxLayer.getColorTexture(), new org.joml.Vector4f(0.0f, 1.0f, 0.0f, 1.0f));
+            Object presenter = field(LiveHider.getRenderer(), "windowPresenter");
+            var fb = (livehider.overlay.OverlayFramebuffer) field(LiveHider.getRenderer(), "overlayFramebuffer");
+            var composedField = presenter.getClass().getDeclaredField("composed");
+            composedField.setAccessible(true);
+            var composed = (com.mojang.blaze3d.pipeline.RenderTarget) composedField.get(presenter);
+            if (composed == null) {
+                composed = new com.mojang.blaze3d.pipeline.TextureTarget(
+                    "StreamShield Vulkan smoke composite", w, h, false, com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
+                composedField.set(presenter, composed);
+            } else if (composed.width != w || composed.height != h) {
+                composed.resize(w, h);
+            }
+            com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
+                composed.getColorTexture(), new org.joml.Vector4f(0));
+            var compositeMethod = presenter.getClass().getDeclaredMethod("composite", com.mojang.blaze3d.pipeline.RenderTarget.class);
+            compositeMethod.setAccessible(true);
+            compositeMethod.invoke(presenter, syntheticHitboxLayer);
+            compositeMethod.invoke(presenter, fb.object);
+            screenshotPending = true;
+            Screenshot.takeScreenshot(composed, image -> {
+                try (image) {
+                    int corner = image.getPixel(4, 4) & 0xffffff;
+                    int center = image.getPixel(image.getWidth() / 2, image.getHeight() / 2) & 0xffffff;
+                    result.addProperty("vulkanCompositeCornerRgb", Integer.toHexString(corner));
+                    result.addProperty("vulkanCompositeCenterRgb", Integer.toHexString(center));
+                    require(corner == 0x00ff00 && center == 0x2244ff, "vulkanWindowCompositeBlendsHitboxAndGuiLayers");
+                } catch (Throwable error) {
+                    result.addProperty("failure", error.toString());
+                    finish(mc);
+                } finally {
+                    screenshotPending = false;
+                }
+            });
+            phase = 7; ticks = 0;
+        } else if (phase == 7 && !screenshotPending) {
+            if (syntheticHitboxLayer != null) {
+                syntheticHitboxLayer.destroyBuffers();
+                syntheticHitboxLayer = null;
+            }
+            phase = 8; ticks = 0;
+        } else if (phase == 8) {
+            if (ticks == 1) {
+                String reportText = livehider.client.LiveHiderDiagnostics.report();
+                JsonObject report = com.google.gson.JsonParser.parseString(reportText).getAsJsonObject();
+                String expectedBackend = "Vulkan".equalsIgnoreCase(result.get("backend").getAsString())
+                    ? "VULKAN_WINDOW" : "OPENGL_SWAP";
+                require("READY".equals(report.getAsJsonObject("overlay").get("status").getAsString())
+                    && expectedBackend.equals(report.getAsJsonObject("overlay").get("backend").getAsString()),
+                    "diagnosticsReportMatchesLiveBackendAndReadyState");
+                livehider.overlay.DummyGuiGraphics.INSTANCE.fill(0, 0, 16, 16, 0xffffffff);
+                livehider.overlay.DummyGuiGraphics.INSTANCE.text(mc.font, "auto-hide", 0, 0, 0xffffffff, true);
+                livehider.overlay.DummyGuiGraphics.INSTANCE.nextStratum();
+                require(true, "dummyGuiGraphicsNoOpDrawsCleanly");
+                LiveHiderConfig.get().protectConfigUi = false;
+                mc.gui.setScreen(livehider.client.LiveHiderConfigScreen.create(null));
+            } else if (ticks == 10) {
+                require(livehider.client.LiveHiderConfigScreen.isActiveConfigScreen(mc.gui.screen()),
+                    "configScreenOpensAndRenders");
+                mc.gui.setScreen(livehider.client.LiveHiderPreflightScreen.create(null));
+            } else if (ticks == 20) {
+                require(livehider.client.LiveHiderPreflightScreen.isPreflightScreen(mc.gui.screen()),
+                    "preflightScreenOpensAndRenders");
+                mc.gui.setScreen(livehider.client.PrivacyToolsScreen.create(null));
+            } else if (ticks == 30) {
+                require(mc.gui.screen() != null, "privacyToolsScreenOpensAndRenders");
+                mc.gui.setScreen(null);
+                reloadStarted = false;
+                reloadFinished = false;
+                mc.reloadResourcePacks().whenComplete((v, err) -> {
+                    if (err != null) result.addProperty("failure", "reloadFailed: " + err);
+                    reloadFinished = true;
+                });
+                phase = 9; ticks = 0;
+            }
+        } else if (phase == 9) {
+            if (reloadFinished && LiveHider.getIsInitialized()) {
+                if (mc.gui.screen() == null) {
+                    mc.gui.setScreen(new ProbeScreen());
+                    ticks = 0;
+                } else if (ticks >= 15) {
+                    require(reloadStarted && LiveHider.getIsInitialized(), "overlayRecoversAfterResourceReload");
+                    finish(mc);
+                }
+            }
         }
     }
 
@@ -393,8 +486,13 @@ public final class OverlaySmoke implements ClientModInitializer {
         int foreground = user.GetWindowThreadProcessId(user.GetForegroundWindow(), null);
         int own = ThreadId.INSTANCE.GetCurrentThreadId();
         boolean attached = foreground != 0 && foreground != own && user.AttachThreadInput(own, foreground, true);
-        try { user.SetForegroundWindow(hwnd); user.BringWindowToTop(hwnd); }
-        finally { if (attached) user.AttachThreadInput(own, foreground, false); }
+        try {
+            if (livehider.overlay.platform.CaptureExcludedWindow.User32.INSTANCE.IsIconic(hwnd)) {
+                livehider.overlay.platform.CaptureExcludedWindow.User32.INSTANCE.ShowWindow(hwnd, 9);
+            }
+            user.SetForegroundWindow(hwnd);
+            user.BringWindowToTop(hwnd);
+        } finally { if (attached) user.AttachThreadInput(own, foreground, false); }
     }
     public interface Focus extends com.sun.jna.win32.StdCallLibrary {
         Focus INSTANCE = com.sun.jna.Native.load("user32", Focus.class);

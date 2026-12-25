@@ -1,16 +1,19 @@
 # Changelog
 
-## Unreleased
+## v1.1.5
 
 ### Added
 
-- Native Minecraft 26.2 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window. Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
+- Native Minecraft 26.2 / 26.3 / 26.4 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window (`WDA_EXCLUDEFROMCAPTURE`). Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
 - Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
-- Separate production-jar smoke fixtures for chat rebuilding, name priority, private render targets, configuration shielding and real OBS Game Capture probes. Test mods are excluded from the distributed jar.
+- Separate production-jar smoke fixtures covering chat rebuilding, name priority, private render targets, dual-layer Vulkan compositing, configuration shielding, UI screens, and F3+T resource-reload recovery. Test mods are excluded from the distributed jar.
 - A reproducible, uncapped 1080p fullscreen Vulkan HUD workload probe, with private-pixel validation and separate overlay-off/on measurements.
 
 ### Fixed
 
+- Prevent false-positive Vulkan `swapStalled` watchdog fallbacks after empty private frames (when `guiRegion` clears to `null`), keeping redirected HUD off the main capture target.
+- Inspect the queued Vulkan GUI render state in `beginDraw` rather than the swapped state, preventing a 1-frame empty check after cached HUD swaps.
+- Defer closing the in-flight Vulkan GPU readback buffer into the completion callback during resource reloads (`F3+T`) or shutdown, and guard zero-size window / empty region / null HWND edge cases.
 - Synchronize the v1.1.4.1 privacy changes: literal substring matching, embedded scoreboard names, name priority over custom rules, and resource-pack font preservation.
 - Refresh existing 26.2 chat lines immediately when privacy settings change using the HUD chat component.
 - Default configuration protection consistently to off, arm immediately when an enabled setting is saved, preserve active sessions when the preference is disabled, and disable Resume when no session is active.
