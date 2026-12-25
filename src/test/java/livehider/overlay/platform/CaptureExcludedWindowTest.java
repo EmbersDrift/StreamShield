@@ -37,4 +37,26 @@ class CaptureExcludedWindowTest {
             user.DestroyWindow(owner);
         }
     }
+
+    @Test void hidesImmediatelyOnOwnerEnterSizeMoveAndClearsOnExitSizeMove() {
+        var user = CaptureExcludedWindow.User32.INSTANCE;
+        var owner = user.CreateWindowExW(0, new WString("STATIC"), new WString("StreamShield drag test owner"),
+            0x80000000, 0, 0, 64, 64, null, null, CaptureExcludedWindow.Kernel.INSTANCE.GetModuleHandleW(null), null);
+        assertNotNull(owner);
+        try (var window = new CaptureExcludedWindow(com.sun.jna.Pointer.nativeValue(owner))) {
+            assertFalse(window.isOwnerMovingOrSizing());
+            MsgUser32.INSTANCE.SendMessageW(owner, 0x0231, null, null); // WM_ENTERSIZEMOVE
+            assertTrue(window.isOwnerMovingOrSizing());
+            assertFalse(window.canDisplay());
+            MsgUser32.INSTANCE.SendMessageW(owner, 0x0232, null, null); // WM_EXITSIZEMOVE
+            assertFalse(window.isOwnerMovingOrSizing());
+        } finally {
+            user.DestroyWindow(owner);
+        }
+    }
+
+    interface MsgUser32 extends com.sun.jna.win32.StdCallLibrary {
+        MsgUser32 INSTANCE = Native.load("user32", MsgUser32.class);
+        com.sun.jna.Pointer SendMessageW(com.sun.jna.Pointer hwnd, int msg, com.sun.jna.Pointer wParam, com.sun.jna.Pointer lParam);
+    }
 }

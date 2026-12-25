@@ -2,6 +2,10 @@
 
 ## v1.1.5
 
+### Changed
+
+- Default all boolean privacy and overlay switches (including HUD component toggles and Auto-Hide) to off (`false`) on fresh installs so new users are never caught off guard before configuring StreamShield.
+
 ### Removed
 
 - Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
@@ -22,6 +26,7 @@
 
 ### Fixed
 
+- Hide the Vulkan private overlay window immediately during modal Win32 window drag/resize (`WM_ENTERSIZEMOVE`) and restore it at the new window coordinates on release (`WM_EXITSIZEMOVE`) so it never floats behind at the old position.
 - Override Minecraft 26.4's `GuiPipeline` draw methods in `DummyGuiGraphics` so Auto-Hide components never leak into `GuiRenderState`.
 - Prevent false-positive Vulkan `swapStalled` watchdog fallbacks after empty private frames (when `guiRegion` clears to `null`), keeping redirected HUD off the main capture target.
 - Inspect the queued Vulkan GUI render state in `beginDraw` rather than the swapped state, preventing a 1-frame empty check after cached HUD swaps.
