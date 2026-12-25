@@ -171,11 +171,15 @@ public class OverlayRenderer implements Closeable {
     }
 
     public boolean hasOverlayContent() {
+        return hasStateContent(this.overlayGuiState);
+    }
+
+    private static boolean hasStateContent(GuiRenderState state) {
         boolean[] present = {false};
-        this.overlayGuiState.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
-        this.overlayGuiState.forEachText(text -> present[0] = true);
-        this.overlayGuiState.forEachItem(item -> present[0] = true);
-        this.overlayGuiState.forEachPictureInPicture(picture -> present[0] = true);
+        state.forEachElement(element -> present[0] = true, GuiRenderState.TraverseRange.ALL);
+        state.forEachText(text -> present[0] = true);
+        state.forEachItem(item -> present[0] = true);
+        state.forEachPictureInPicture(picture -> present[0] = true);
         return present[0];
     }
 
@@ -221,8 +225,8 @@ public class OverlayRenderer implements Closeable {
         var window = Minecraft.getInstance().getWindow();
         var fbo = this.overlayFramebuffer == null ? null : this.overlayFramebuffer.object;
         LiveHider.LOGGER.warn(
-            "StreamShield overlay cannot present (presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
-            this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
+            "StreamShield overlay cannot present (backend={}, presentable={}, swapStalled={}, win={}x{}, fbo={}x{}); redirected HUD draws on the host target",
+            this.backend, this.guiFrame.canPresent(), this.guiFrame.isSwapStalled(now),
             window.getWidth(), window.getHeight(),
             fbo == null ? 0 : fbo.width, fbo == null ? 0 : fbo.height);
     }
@@ -234,8 +238,10 @@ public class OverlayRenderer implements Closeable {
     public void beginDraw(boolean fullScreen) {
         if (this.overlayFramebuffer != null) {
             if (!fullScreen) completedGuiDraws++;
+            boolean activeContent = fullScreen || hasStateContent(
+                backend == OverlayBackend.VULKAN_WINDOW ? queuedGuiState : overlayGuiState);
             // An empty extraction must not wipe a frame that still holds real HUD content.
-            boolean clear = this.guiFrame.beginDraw(fullScreen || this.hasOverlayContent(), System.nanoTime());
+            boolean clear = this.guiFrame.beginDraw(activeContent, System.nanoTime());
             if (clear) {
                 clearFramebuffer(this.overlayFramebuffer.object);
                 guiRegion = nextGuiRegion;
@@ -504,10 +510,11 @@ public class OverlayRenderer implements Closeable {
         RenderTarget hitboxes = this.hitboxOverlay.takeFrame();
         if (backend == OverlayBackend.VULKAN_WINDOW) {
             GuiContext snapshot = this.currentGuiContext();
-            boolean presentGui = this.overlayFramebuffer != null && guiFrame.canPresent() && guiRegion != null;
+            boolean presentable = this.overlayFramebuffer != null && guiFrame.canPresent();
+            boolean presentGui = presentable && guiRegion != null;
             windowPresenter.present(presentGui ? this.overlayFramebuffer.object : null, guiRegion, guiFrame.revision(), hitboxes,
                 () -> !this.closed && LiveHider.getIsInitialized() && snapshot.equals(this.currentGuiContext()));
-            if (presentGui) this.guiFrame.markPresented(System.nanoTime());
+            if (presentable) this.guiFrame.markPresented(System.nanoTime());
             return;
         }
         RenderTarget guiTarget = this.overlayFramebuffer != null && this.guiFrame.canPresent()

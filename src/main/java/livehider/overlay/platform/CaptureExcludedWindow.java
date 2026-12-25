@@ -36,6 +36,7 @@ public final class CaptureExcludedWindow implements AutoCloseable {
     private boolean registered, closed, shown;
 
     public CaptureExcludedWindow(long ownerHandle) {
+        if (ownerHandle == 0L) fail();
         owner = Pointer.createConstant(ownerHandle);
         blend.SourceConstantAlpha = (byte) 255;
         blend.AlphaFormat = 1; // AC_SRC_ALPHA: RGB is already premultiplied.

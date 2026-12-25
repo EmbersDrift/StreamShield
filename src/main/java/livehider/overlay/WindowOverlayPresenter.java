@@ -63,9 +63,17 @@ final class WindowOverlayPresenter implements AutoCloseable {
         if (pending || (hitboxes == null && revision == lastGuiRevision) || now < nextReadback) return;
         var mc = Minecraft.getInstance();
         int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
+        if (width <= 0 || height <= 0) {
+            invalidate();
+            return;
+        }
         // Most frames contain only a GUI layer: read that target directly, without another full-screen pass.
         RenderTarget source = gui != null ? gui : hitboxes;
         OverlayRegion region = hitboxes == null ? guiRegion : OverlayRegion.full(width, height);
+        if (region == null || region.width() <= 0 || region.height() <= 0) {
+            invalidate();
+            return;
+        }
         if ((gui != null && hitboxes != null) || source.width != width || source.height != height) {
             if (composed == null) {
                 composed = new TextureTarget("StreamShield Vulkan private window", width, height, false, GpuFormat.RGBA8_UNORM);
@@ -93,7 +101,7 @@ final class WindowOverlayPresenter implements AutoCloseable {
         readbackBytes += size;
         encoder.copyTextureToBuffer(source.getColorTexture(), buffer, 0, () -> {
             pending = false;
-            if (closed || ticket != generation || !stillCurrent.getAsBoolean()
+            if (closed || buffer.isClosed() || ticket != generation || !stillCurrent.getAsBoolean()
                     || width != mc.getWindow().getWidth() || height != mc.getWindow().getHeight()) return;
             try (var mapped = buffer.map(true, false)) {
                 if (window.display(mapped.data(), region.width(), region.height(), region.x(), region.y())) {
