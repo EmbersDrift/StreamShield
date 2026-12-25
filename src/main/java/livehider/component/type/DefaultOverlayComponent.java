@@ -24,7 +24,7 @@ public abstract class DefaultOverlayComponent implements IOverlayComponent {
         this.defaultOverlay = defaultOverlay;
         LiveHiderConfig config = LiveHiderConfig.get();
         this.overlay = config.overlayComponents.getOrDefault(this.getId(), defaultOverlay);
-        this.autoHide = canAutoHide ? config.autoHideComponents.getOrDefault(this.getId(), true) : false;
+        this.autoHide = canAutoHide ? config.autoHideComponents.getOrDefault(this.getId(), false) : false;
     }
 
     @Override

@@ -45,31 +45,31 @@ public final class LiveHiderConfig {
     public boolean redactBooks = false;
 
     // Stream-safe client display: renamed items show their localized vanilla name instead of the custom name.
-    public boolean normalizeItemNames = true;
-    public boolean filterSignText = true;
+    public boolean normalizeItemNames = false;
+    public boolean filterSignText = false;
     public boolean hideSignText = false;
 
     // ---- M2b-1: name anonymization ----
-    public boolean anonymizeNames = true;
-    public boolean anonymizeSelfName = true;
+    public boolean anonymizeNames = false;
+    public boolean anonymizeSelfName = false;
     public String nameTemplate = "[Player]#";
     public int nameDigits = 4;
     public String selfNameMode = "HIDE"; // HIDE | CUSTOM | RANDOM
     public String selfCustomName = "";
-    public boolean sanitizeChatInput = true;
+    public boolean sanitizeChatInput = false;
 
     // ---- M2b-2: content redaction engine ----
-    public boolean redactEnabled = true;
+    public boolean redactEnabled = false;
     public java.util.ArrayList<String> redactPatterns = new java.util.ArrayList<>();
     public String redactReplacement = "***";
-    public boolean autoGrabServer = true;
-    public boolean redactPresetEnabled = true;
+    public boolean autoGrabServer = false;
+    public boolean redactPresetEnabled = false;
     // Broad profanity/sensitive-content list. Off by default because it intentionally trades
     // normal chat readability for stricter filtering.
     public boolean redactStrictPresetEnabled = false;
 
     // Scoreboard chain rules (ordered): replaced in list order, result feeds the next rule.
-    public boolean scoreboardEnabled = true;
+    public boolean scoreboardEnabled = false;
     public java.util.ArrayList<ScoreboardRule> scoreboardRules = new java.util.ArrayList<>();
 
     // Legacy (pre-chain) mapping; kept only to read old configs and migrate on load. Not serialized.
