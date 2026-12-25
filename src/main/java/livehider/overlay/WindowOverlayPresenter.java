@@ -10,6 +10,7 @@ import livehider.LiveHider;
 import livehider.overlay.platform.CaptureExcludedWindow;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPassLayouts;
+import org.joml.Vector4f;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
 
@@ -18,10 +19,11 @@ import java.util.function.BooleanSupplier;
 
 /** Vulkan uses an owned Windows overlay, never an OpenGL hook or the game's present image. */
 final class WindowOverlayPresenter implements AutoCloseable {
+    private static final Vector4f ZERO_CLEAR = new Vector4f(0);
     private final CaptureExcludedWindow window;
     private RenderTarget composed;
     private GpuBuffer readback;
-    private boolean pending, closed, hadHitboxes, ownerVisible;
+    private boolean pending, closed, ownerVisible;
     private long generation, lastGuiRevision = -1, nextReadback;
     private long nextVisibilityCheck;
     // Inspected by the isolated runtime probe; never logged with private screen contents.
@@ -50,11 +52,10 @@ final class WindowOverlayPresenter implements AutoCloseable {
         return !closed && !pending && now >= nextReadback;
     }
 
-    void present(RenderTarget gui, OverlayRegion guiRegion, long revision, RenderTarget hitboxes, BooleanSupplier stillCurrent) {
+    void present(RenderTarget gui, OverlayRegion guiRegion, long revision, BooleanSupplier stillCurrent) {
         if (closed) return;
-        if (gui == null && hitboxes == null) {
+        if (gui == null) {
             invalidate();
-            hadHitboxes = false;
             return;
         }
         long now = System.nanoTime();
@@ -64,31 +65,27 @@ final class WindowOverlayPresenter implements AutoCloseable {
             if (!ownerVisible) invalidate();
         }
         if (!ownerVisible) return;
-        if (hadHitboxes && hitboxes == null) refresh();
-        hadHitboxes = hitboxes != null;
-        if (pending || (hitboxes == null && revision == lastGuiRevision) || now < nextReadback) return;
+        if (pending || revision == lastGuiRevision || now < nextReadback) return;
         var mc = Minecraft.getInstance();
         int width = mc.getWindow().getWidth(), height = mc.getWindow().getHeight();
         if (width <= 0 || height <= 0) {
             invalidate();
             return;
         }
-        // Most frames contain only a GUI layer: read that target directly, without another full-screen pass.
-        RenderTarget source = gui != null ? gui : hitboxes;
-        OverlayRegion region = hitboxes == null ? guiRegion : OverlayRegion.full(width, height);
-        if (region == null || region.width() <= 0 || region.height() <= 0) {
+        if (guiRegion == null || guiRegion.width() <= 0 || guiRegion.height() <= 0) {
             invalidate();
             return;
         }
-        if ((gui != null && hitboxes != null) || source.width != width || source.height != height) {
+        RenderTarget source = gui;
+        OverlayRegion region = guiRegion;
+        if (source.width != width || source.height != height) {
             if (composed == null) {
                 composed = new TextureTarget("StreamShield Vulkan private window", width, height, GpuFormat.RGBA8_UNORM, null);
             } else if (composed.width != width || composed.height != height) {
                 composed.resize(width, height);
             }
-            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(composed.getColorTexture(), new org.joml.Vector4f(0));
-            if (hitboxes != null) composite(hitboxes);
-            if (gui != null) composite(gui);
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(composed.getColorTexture(), ZERO_CLEAR);
+            composite(gui);
             source = composed;
         }
         int size = OverlayPixels.byteSize(region.width(), region.height());

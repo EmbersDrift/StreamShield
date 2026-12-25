@@ -16,6 +16,8 @@ final class StyledScoreboardText {
     private final Component original;
     private final StringBuilder plain = new StringBuilder();
     private final List<Run> runs = new ArrayList<>();
+    private Pattern cachedProtectedPattern;
+    private int[] cachedProtectedSpans;
 
     StyledScoreboardText(Component original) {
         this.original = original;
@@ -41,6 +43,8 @@ final class StyledScoreboardText {
     }
 
     String text() { return plain.toString(); }
+
+    CharSequence plainView() { return plain; }
 
     Component replace(Pattern pattern, String replacement) {
         return replace(pattern, replacement, null);
@@ -90,12 +94,31 @@ final class StyledScoreboardText {
 
     private boolean overlapsProtectedName(Pattern protectedNames, int start, int end) {
         if (protectedNames == null) return false;
-        Matcher names = protectedNames.matcher(plain);
-        while (names.find()) {
-            if (names.start() >= end) break;
-            if (names.end() > start) return true;
+        int[] spans = protectedSpans(protectedNames);
+        for (int i = 0; i < spans.length; i += 2) {
+            if (spans[i] >= end) break;
+            if (spans[i + 1] > start) return true;
         }
         return false;
+    }
+
+    private int[] protectedSpans(Pattern protectedNames) {
+        if (cachedProtectedPattern == protectedNames && cachedProtectedSpans != null) {
+            return cachedProtectedSpans;
+        }
+        Matcher names = protectedNames.matcher(plain);
+        int[] buf = new int[8];
+        int count = 0;
+        while (names.find()) {
+            if (count + 2 > buf.length) {
+                buf = java.util.Arrays.copyOf(buf, buf.length * 2);
+            }
+            buf[count++] = names.start();
+            buf[count++] = names.end();
+        }
+        cachedProtectedPattern = protectedNames;
+        cachedProtectedSpans = count == buf.length ? buf : java.util.Arrays.copyOf(buf, count);
+        return cachedProtectedSpans;
     }
 
     private boolean matchesFont(int start, int end, net.minecraft.resources.Identifier font) {

@@ -54,8 +54,6 @@
   "live_hider.scoreboard.diagnostics.tooltip": "Default off. Logs pre-rewrite text, segments, colors, fonts and copyable unicodeMatchKey values (may contain names/IPs); not raw packets. Up to 32 bounded samples; truncated samples are not full rows. Save to restart. Copy the JSON value without quotes. Disable after testing; review before sharing. glyphMatchKey restricts matching to a resource font; fontId is its identifier.",
   "live_hider.anonymize_self_name.tooltip": "Master switch for your name, including chat-input sanitization. Off preserves your name and does not allocate an anonymous ID.",
   "live_hider.anonymize_self_name": "Anonymize my name",
-  "live_hider.overlay.hitboxes": "Hide hitboxes from OBS",
-  "live_hider.overlay.hitboxes.tooltip": "Keep F3+B entity hitboxes visible in-game but exclude them from OBS Game Capture. Does not hide players or their held items. Windows only; verify the OBS preview. If the overlay is unavailable, hitboxes remain visible normally.",
   "key.live_hider.open_config": "Open StreamShield configuration",
   "live_hider.sign_filter": "Filter sign text",
   "live_hider.sign_filter.tooltip": "Apply redaction rules to both sides of all vanilla world signs. Requires text redaction; does not change editor input.",

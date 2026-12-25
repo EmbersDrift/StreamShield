@@ -29,8 +29,13 @@ public final class NameAnonymizer {
     private static long salt;
     private static boolean active;
     private static boolean revealInput;
+    private static volatile long tableGeneration = 1L;
 
     private NameAnonymizer() {
+    }
+
+    static long cacheGeneration() {
+        return tableGeneration;
     }
 
     public static void resetSession() {
@@ -41,6 +46,7 @@ public final class NameAnonymizer {
         ownName = null;
         active = true;
         revealInput = false;
+        tableGeneration++;
     }
 
     /** Drop render-path display-name results after a configuration reload/save. */
@@ -50,8 +56,8 @@ public final class NameAnonymizer {
         rebuildReplacements();
     }
 
-    private static NamePrivacyPolicy policy(LiveHiderConfig config) {
-        return new NamePrivacyPolicy(config.anonymizeSelfName, config.anonymizeNames, config.sanitizeChatInput);
+    private static boolean isPolicyEnabled(LiveHiderConfig config, boolean isSelf) {
+        return isSelf ? config.anonymizeSelfName : config.anonymizeNames;
     }
 
     /** Rebuild visible chat from original history after saving/reloading privacy settings. */
@@ -78,7 +84,7 @@ public final class NameAnonymizer {
         // name tags/TAB additionally use applySelfMode for their null/display-component behavior.
         if (isOwnRealName(clean)) {
             ownName = clean;
-            String replacement = policy(config).replacement(true, () -> selfNameReplacement(config, clean, id));
+            String replacement = config.anonymizeSelfName ? selfNameReplacement(config, clean, id) : null;
             String previous = replacement == null ? map.remove(clean) : map.put(clean, replacement);
             if (!Objects.equals(previous, replacement)) {
                 displayNameCache.clear();
@@ -87,7 +93,7 @@ public final class NameAnonymizer {
             return;
         }
         // Recompute on configuration refresh too; the salt keeps aliases stable within this session.
-        String replacement = policy(config).replacement(false, () -> anonymousReplacement(config, clean, id));
+        String replacement = config.anonymizeNames ? anonymousReplacement(config, clean, id) : null;
         String previous = replacement == null ? map.remove(clean) : map.put(clean, replacement);
         if (!Objects.equals(previous, replacement)) {
             // A newly known player can appear inside another player's decorated nickname.
@@ -131,6 +137,7 @@ public final class NameAnonymizer {
 
     private static void rebuildReplacements() {
         replacements = new NameReplacementTable(map, ownName);
+        tableGeneration++;
     }
 
     public static boolean isActive() {
@@ -162,7 +169,7 @@ public final class NameAnonymizer {
      */
     public static String applyToChatInput(String text) {
         LiveHiderConfig config = LiveHiderConfig.get();
-        if (config == null || !policy(config).chatEnabled() || revealInput) return text;
+        if (config == null || !config.sanitizeChatInput || !(config.anonymizeSelfName || config.anonymizeNames) || revealInput) return text;
         return applyNames(text, config.anonymizeNames);
     }
 
@@ -254,7 +261,7 @@ public final class NameAnonymizer {
      */
     public static Component applySelfMode(Component name, boolean isSelf) {
         LiveHiderConfig config = LiveHiderConfig.get();
-        if (config == null || !policy(config).enabled(isSelf)) return name;
+        if (config == null || !isPolicyEnabled(config, isSelf)) return name;
         if (!isSelf) {
             return SafeText.rewrite(name);
         }
@@ -283,9 +290,9 @@ public final class NameAnonymizer {
             return name;
         }
         LiveHiderConfig config = LiveHiderConfig.get();
-        if (config == null || !policy(config).enabled(isSelf)) return name;
+        if (config == null || !isPolicyEnabled(config, isSelf)) return name;
         DisplayNameCacheEntry cached = displayNameCache.get(playerId);
-        if (cached != null && cached.source.equals(name) && cached.isSelf == isSelf) {
+        if (cached != null && cached.isSelf == isSelf && (cached.source == name || cached.source.equals(name))) {
             return cached.result;
         }
         Component result = applySelfMode(name, isSelf);

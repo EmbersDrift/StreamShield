@@ -26,6 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
+    @org.spongepowered.asm.mixin.Unique
+    private static final org.joml.Vector4f liveHider$SHIELD_CLEAR = new org.joml.Vector4f(16 / 255f, 16 / 255f, 24 / 255f, 1);
     @Shadow @Final private Minecraft minecraft;
     @Inject(method = "render()V", at = @At("RETURN"))
     private void presentPrivateWindow(CallbackInfo ci) {
@@ -108,7 +110,7 @@ public abstract class GameRendererMixin {
         var target = minecraft.gameRenderer.mainRenderTarget();
         if (target.getColorTexture() != null)
             com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder()
-                .clearColorTexture(target.getColorTexture(), new org.joml.Vector4f(16 / 255f, 16 / 255f, 24 / 255f, 1));
+                .clearColorTexture(target.getColorTexture(), liveHider$SHIELD_CLEAR);
     }
 
 }

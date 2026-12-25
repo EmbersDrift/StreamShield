@@ -32,10 +32,17 @@ public final class RandomSkinManager {
     private static final ConcurrentMap<String, ConcurrentMap<String, CandidateSkin>> cachedSkins = new ConcurrentHashMap<>();
     private static final Object LOCAL_POOL_LOCK = new Object();
     private static final Object CONFIG_CACHE_LOCK = new Object();
+    private static final int MODE_ORIGINAL = 0, MODE_STEVE = 1, MODE_CUSTOM = 2, MODE_RANDOM = 3;
+    private static final int SOURCE_MOJANG = 0, SOURCE_LOCAL = 1, SOURCE_REMOTE = 2;
     private static volatile LiveHiderConfig cachedConfig;
+    private static volatile int cachedSelfMode = MODE_ORIGINAL;
+    private static volatile int cachedOtherMode = MODE_ORIGINAL;
+    private static volatile int cachedSourceKind = SOURCE_MOJANG;
     private static volatile List<String> accountPool = List.of();
     private static volatile String cachedSource = "MOJANG";
     private static volatile String cachedSourceKey = "";
+    private static volatile String cachedCustomCandidate;
+    private static volatile long nextLocalCustomScanNanos;
     private static volatile String localPoolFolder = "";
     private static volatile List<String> localPool = List.of();
     private static volatile long nextLocalPoolScanNanos;
@@ -50,7 +57,9 @@ public final class RandomSkinManager {
 
     public static boolean isActive() {
         LiveHiderConfig config = LiveHiderConfig.get();
-        return config != null && (isReplacementMode(config.skinOtherMode) || isReplacementMode(config.skinSelfMode));
+        if (config == null) return false;
+        ensureConfigCache(config);
+        return cachedOtherMode != MODE_ORIGINAL || cachedSelfMode != MODE_ORIGINAL;
     }
 
     /** Start a new stable random assignment when joining another world/server. */
@@ -62,59 +71,73 @@ public final class RandomSkinManager {
     public static void invalidateConfigCache() {
         cachedConfig = null;
         nextLocalPoolScanNanos = 0L;
+        nextLocalCustomScanNanos = 0L;
     }
 
     public static PlayerSkin getSkin(SkinManager skinManager, GameProfile profile) {
-        if (!isActive() || profile == null || profile.id() == null) {
+        LiveHiderConfig config = LiveHiderConfig.get();
+        if (config == null || profile == null || profile.id() == null) {
+            return null;
+        }
+        ensureConfigCache(config);
+        if (cachedOtherMode == MODE_ORIGINAL && cachedSelfMode == MODE_ORIGINAL) {
             return null;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        LiveHiderConfig config = LiveHiderConfig.get();
-        if (config == null) return null;
-        ensureConfigCache(config);
         boolean self = minecraft.player != null && profile.id().equals(minecraft.player.getUUID());
-        String mode = self ? config.skinSelfMode : config.skinOtherMode;
-        if ("STEVE".equalsIgnoreCase(mode)) return SkinOverride.getSteveSkin();
-        if (!"CUSTOM".equalsIgnoreCase(mode) && !"RANDOM".equalsIgnoreCase(mode)) return null;
+        int mode = self ? cachedSelfMode : cachedOtherMode;
+        if (mode == MODE_ORIGINAL) return null;
+        if (mode == MODE_STEVE) return SkinOverride.getSteveSkin();
         String source = cachedSource;
-        String candidate = "CUSTOM".equalsIgnoreCase(mode) ? customCandidate(config, source) : randomCandidate(profile, config, source);
+        int sourceKind = cachedSourceKind;
+        String candidate = mode == MODE_CUSTOM ? customCandidate(config, sourceKind) : randomCandidate(profile, config, sourceKind);
         if (candidate == null) {
             return SkinOverride.getSteveSkin();
         }
         String sourceKey = cachedSourceKey;
-        CandidateSkin assignment = cachedSkins.computeIfAbsent(sourceKey, key -> new ConcurrentHashMap<>())
-            .computeIfAbsent(candidate, key -> {
-            CandidateSkin fresh = new CandidateSkin(candidate, source, sourceKey, SkinOverride.getSteveSkin());
-            loadReplacement(skinManager, fresh);
-            return fresh;
+        ConcurrentMap<String, CandidateSkin> sourceMap = cachedSkins.get(sourceKey);
+        if (sourceMap == null) {
+            sourceMap = cachedSkins.computeIfAbsent(sourceKey, key -> new ConcurrentHashMap<>());
+        }
+        CandidateSkin assignment = sourceMap.get(candidate);
+        if (assignment == null) {
+            assignment = sourceMap.computeIfAbsent(candidate, key -> {
+                CandidateSkin fresh = new CandidateSkin(candidate, source, sourceKey, SkinOverride.getSteveSkin());
+                loadReplacement(skinManager, fresh);
+                return fresh;
             });
+        }
         return assignment.skin;
     }
 
-    private static boolean isReplacementMode(String mode) {
-        return "STEVE".equalsIgnoreCase(mode) || "CUSTOM".equalsIgnoreCase(mode) || "RANDOM".equalsIgnoreCase(mode);
+    private static int parseMode(String mode) {
+        if ("STEVE".equalsIgnoreCase(mode)) return MODE_STEVE;
+        if ("CUSTOM".equalsIgnoreCase(mode)) return MODE_CUSTOM;
+        if ("RANDOM".equalsIgnoreCase(mode)) return MODE_RANDOM;
+        return MODE_ORIGINAL;
     }
 
-    private static String customCandidate(LiveHiderConfig config, String source) {
-        if ("LOCAL_FOLDER".equalsIgnoreCase(source)) {
-            return LocalSkinLookup.resolveSkinFile(config.skinLocalFolder, config.skinCustomSkin);
+    private static String customCandidate(LiveHiderConfig config, int sourceKind) {
+        if (sourceKind == SOURCE_LOCAL) {
+            long now = System.nanoTime();
+            if (now < nextLocalCustomScanNanos) return cachedCustomCandidate;
+            synchronized (LOCAL_POOL_LOCK) {
+                now = System.nanoTime();
+                if (now >= nextLocalCustomScanNanos) {
+                    cachedCustomCandidate = LocalSkinLookup.resolveSkinFile(config.skinLocalFolder, config.skinCustomSkin);
+                    nextLocalCustomScanNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                }
+                return cachedCustomCandidate;
+            }
         }
-        String candidate = config.skinCustomSkin == null ? "" : config.skinCustomSkin.trim();
-        return MojangSkinLookup.isValidPlayerName(candidate) ? candidate : null;
+        return cachedCustomCandidate;
     }
 
-    private static String randomCandidate(GameProfile profile, LiveHiderConfig config, String source) {
-        List<String> pool = sourcePool(config, source);
+    private static String randomCandidate(GameProfile profile, LiveHiderConfig config, int sourceKind) {
+        List<String> pool = sourceKind == SOURCE_LOCAL ? localFolderPool(config) : accountPool;
         if (pool.isEmpty()) return null;
         long mixed = profile.id().getMostSignificantBits() ^ profile.id().getLeastSignificantBits() ^ sessionSalt;
         return pool.get((int) Math.floorMod(mixed, (long) pool.size()));
-    }
-
-    private static List<String> sourcePool(LiveHiderConfig config, String source) {
-        if ("LOCAL_FOLDER".equalsIgnoreCase(source)) {
-            return localFolderPool(config);
-        }
-        return accountPool;
     }
 
     private static List<String> sanitizedAccountPool(LiveHiderConfig config) {
@@ -169,9 +192,20 @@ public final class RandomSkinManager {
         if (cachedConfig == config) return;
         synchronized (CONFIG_CACHE_LOCK) {
             if (cachedConfig == config) return;
+            cachedSelfMode = parseMode(config == null ? null : config.skinSelfMode);
+            cachedOtherMode = parseMode(config == null ? null : config.skinOtherMode);
             cachedSource = config == null || config.skinSource == null ? "MOJANG" : config.skinSource;
+            cachedSourceKind = "LOCAL_FOLDER".equalsIgnoreCase(cachedSource) ? SOURCE_LOCAL
+                : ("MOJANG".equalsIgnoreCase(cachedSource) ? SOURCE_MOJANG : SOURCE_REMOTE);
             cachedSourceKey = sourceKey(config, cachedSource);
             accountPool = sanitizedAccountPool(config);
+            if (cachedSourceKind == SOURCE_LOCAL) {
+                cachedCustomCandidate = null;
+                nextLocalCustomScanNanos = 0L;
+            } else {
+                String candidate = config == null || config.skinCustomSkin == null ? "" : config.skinCustomSkin.trim();
+                cachedCustomCandidate = MojangSkinLookup.isValidPlayerName(candidate) ? candidate : null;
+            }
             cachedConfig = config;
         }
     }

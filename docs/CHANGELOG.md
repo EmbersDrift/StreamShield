@@ -2,6 +2,17 @@
 
 ## v1.1.5
 
+### Removed
+
+- Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
+
+### Performance
+
+- Accelerated Vulkan private-window pixel conversion with 64-bit SWAR + `MemoryUtil` direct addressing (2-pixel transparent fast-skip and branchless opaque R/B swap) plus tight top-down dirty-rect tracking.
+- Switched `CaptureExcludedWindow` Win32 calls to JNA Direct Mapping over a single native scratch slab and enabled `UpdateLayeredWindowIndirect` (`prcDirty`) partial DWM uploads.
+- Added OpenGL `glScissor` bounding-box cropping, redundant GL state-change elision, and complete skip of OpenGL composite passes when the overlay target holds no visible pixels.
+- Added zero-allocation Aho-Corasick DFA literal pre-filtering (`LiteralFastFilter`), 256-entry scoreboard & sign display caches, book-view cache, copy-on-write `SafeText`, lock-free `OverlayLifecycle`/`ScoreboardSamples`/`ScoreboardDiagnostics`, zero-alloc `OverlayHook`/`OverlayRenderer`, and cached local custom skin lookup.
+
 ### Added
 
 - Minecraft 26.4 Fabric support (SDL3 windowing + RenderPearl OpenGL & Vulkan, `GuiPipeline`, `RenderPassLayouts`, `TextureResources` / `ExternalTextureProvider`) preserving all privacy, anonymization, redaction, scoreboard, sign, skin, hitbox, and configuration-shield features.

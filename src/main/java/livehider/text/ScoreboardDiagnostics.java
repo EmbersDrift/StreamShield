@@ -14,7 +14,7 @@ import java.util.Set;
 public final class ScoreboardDiagnostics {
     private static final int MAX_SAMPLES = 32;
     private static final Set<String> seen = new HashSet<>();
-    private static boolean enabled;
+    private static volatile boolean enabled;
 
     private ScoreboardDiagnostics() {}
 
@@ -24,10 +24,16 @@ public final class ScoreboardDiagnostics {
         if (value) LiveHider.LOGGER.warn("[LiveHider][scoreboard-diagnostic] ARMED: sensitive text logging enabled; up to 32 distinct samples. Disable after testing. Samples are assembled text before rewriting, not raw packets.");
     }
 
-    public static synchronized void capture(String source, Component original) {
+    public static void capture(String source, Component original) {
         ScoreboardSamples.capture(original);
         LiveHiderConfig config = LiveHiderConfig.get();
         boolean requested = config != null && config.scoreboardDiagnostics;
+        // Lock-free fast-path when sensitive scoreboard diagnostics are off (99.99% of frames).
+        if (!requested && !enabled) return;
+        captureSlow(source, original, requested);
+    }
+
+    private static synchronized void captureSlow(String source, Component original, boolean requested) {
         if (requested != enabled) configure(requested);
         if (!enabled || original == null || seen.size() >= MAX_SAMPLES) return;
         String sample = describe(source, original).toString();

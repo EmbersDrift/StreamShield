@@ -11,6 +11,14 @@ record OverlayRegion(int x, int y, int width, int height) {
         private double right = Double.NEGATIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
         private boolean unknown;
 
+        void reset() {
+            left = Double.POSITIVE_INFINITY;
+            top = Double.POSITIVE_INFINITY;
+            right = Double.NEGATIVE_INFINITY;
+            bottom = Double.NEGATIVE_INFINITY;
+            unknown = false;
+        }
+
         void include(double x0, double y0, double x1, double y1) {
             if (!Double.isFinite(x0 + y0 + x1 + y1)) { unknown = true; return; }
             if (x1 <= x0 || y1 <= y0) return;
