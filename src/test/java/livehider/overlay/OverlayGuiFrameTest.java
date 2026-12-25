@@ -210,6 +210,31 @@ class OverlayGuiFrameTest {
         assertFalse(frame.isSwapStalled(stalledAt + 10_000_000L));
     }
 
+    @Test
+    void emptyFrameMarkPresentedPreventsSwapStallFalsePositive() {
+        var frame = new OverlayGuiFrame();
+        frame.beginFrame(true);
+        frame.beginDraw(true, 1_000_000L);
+        frame.endDraw(1_000_000L);
+        frame.markPresented(1_000_000L);
+
+        // Simulate empty private frames (e.g. Vulkan guiRegion == null) over > FAIL_OPEN_NANOS
+        // where renderFrame() still confirms presentation liveness via markPresented().
+        long t = 1_000_000L;
+        for (int i = 0; i < 10; i++) {
+            t += 100_000_000L;
+            frame.beginFrame(false);
+            if (frame.beginDraw(false, t)) {
+                frame.endDraw(t);
+            }
+            if (frame.canPresent()) {
+                frame.markPresented(t);
+            }
+            assertTrue(frame.canHostRedirectedHud(t));
+            assertFalse(frame.isSwapStalled(t));
+        }
+    }
+
     private static OverlayGuiFrame completedFrame() {
         var frame = new OverlayGuiFrame();
         frame.beginFrame(true);

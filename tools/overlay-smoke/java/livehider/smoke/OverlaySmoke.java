@@ -39,7 +39,7 @@ public final class OverlaySmoke implements ClientModInitializer {
     private final JsonObject result = new JsonObject();
     private final Path directory = FabricLoader.getInstance().getGameDir();
     private int phase, ticks;
-    private boolean localGl, screenshotPending;
+    private boolean localGl, screenshotPending, reloadStarted, reloadFinished;
     private long started = System.nanoTime();
     private static int controlTick;
     private static OverlaySmoke active;
@@ -70,6 +70,7 @@ public final class OverlaySmoke implements ClientModInitializer {
             if ("FAILED".equals(status) || "UNSUPPORTED".equals(status)) {
                 throw new IllegalStateException(status + ":" + LiveHider.getOverlayFailureCode());
             }
+            if (phase == 9) reloadStarted = true;
             return;
         }
         if (phase == 0) {
@@ -172,7 +173,9 @@ public final class OverlaySmoke implements ClientModInitializer {
                 mc.gui.setScreen(new OneShotScreen());
                 focusProbe(mc);
                 phase = 4; ticks = 0;
-            } else finish(mc);
+            } else {
+                phase = 8; ticks = 0;
+            }
         } else if (phase == 4 && ticks >= 20) {
             Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
             int color = nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff;
@@ -239,7 +242,51 @@ public final class OverlaySmoke implements ClientModInitializer {
                 syntheticHitboxLayer.destroyBuffers();
                 syntheticHitboxLayer = null;
             }
-            finish(mc);
+            phase = 8; ticks = 0;
+        } else if (phase == 8) {
+            if (ticks == 1) {
+                String reportText = livehider.client.LiveHiderDiagnostics.report();
+                JsonObject report = com.google.gson.JsonParser.parseString(reportText).getAsJsonObject();
+                String expectedBackend = "Vulkan".equalsIgnoreCase(result.get("backend").getAsString())
+                    ? "VULKAN_WINDOW" : "OPENGL_SWAP";
+                require("READY".equals(report.getAsJsonObject("overlay").get("status").getAsString())
+                    && expectedBackend.equals(report.getAsJsonObject("overlay").get("backend").getAsString()),
+                    "diagnosticsReportMatchesLiveBackendAndReadyState");
+                livehider.overlay.DummyGuiGraphics.INSTANCE.fill(0, 0, 16, 16, 0xffffffff);
+                livehider.overlay.DummyGuiGraphics.INSTANCE.text(mc.font, "auto-hide", 0, 0, 0xffffffff, true);
+                livehider.overlay.DummyGuiGraphics.INSTANCE.nextStratum();
+                require(true, "dummyGuiGraphicsNoOpDrawsCleanly");
+                LiveHiderConfig.get().protectConfigUi = false;
+                mc.gui.setScreen(livehider.client.LiveHiderConfigScreen.create(null));
+            } else if (ticks == 10) {
+                require(livehider.client.LiveHiderConfigScreen.isActiveConfigScreen(mc.gui.screen()),
+                    "configScreenOpensAndRenders");
+                mc.gui.setScreen(livehider.client.LiveHiderPreflightScreen.create(null));
+            } else if (ticks == 20) {
+                require(livehider.client.LiveHiderPreflightScreen.isPreflightScreen(mc.gui.screen()),
+                    "preflightScreenOpensAndRenders");
+                mc.gui.setScreen(livehider.client.PrivacyToolsScreen.create(null));
+            } else if (ticks == 30) {
+                require(mc.gui.screen() != null, "privacyToolsScreenOpensAndRenders");
+                mc.gui.setScreen(null);
+                reloadStarted = false;
+                reloadFinished = false;
+                mc.reloadResourcePacks().whenComplete((v, err) -> {
+                    if (err != null) result.addProperty("failure", "reloadFailed: " + err);
+                    reloadFinished = true;
+                });
+                phase = 9; ticks = 0;
+            }
+        } else if (phase == 9) {
+            if (reloadFinished && LiveHider.getIsInitialized()) {
+                if (mc.gui.screen() == null) {
+                    mc.gui.setScreen(new ProbeScreen());
+                    ticks = 0;
+                } else if (ticks >= 15) {
+                    require(reloadStarted && LiveHider.getIsInitialized(), "overlayRecoversAfterResourceReload");
+                    finish(mc);
+                }
+            }
         }
     }
 
