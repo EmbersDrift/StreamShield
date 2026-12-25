@@ -32,7 +32,7 @@ final class NeoForgeConfigWatcher {
             return;
         }
         tickCount = 0;
-        if (LiveHiderConfigScreen.isActiveConfigScreen(Minecraft.getInstance().gui.screen())) {
+        if (LiveHiderConfigScreen.isActiveConfigScreen(Minecraft.getInstance().screen)) {
             return;
         }
         Path path = LiveHiderConfig.getPath();

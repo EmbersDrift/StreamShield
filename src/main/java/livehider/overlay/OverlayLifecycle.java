@@ -51,6 +51,13 @@ public final class OverlayLifecycle {
         return true;
     }
 
+    public synchronized boolean unsupported(String code) {
+        if (state == State.CLOSED || state == State.UNSUPPORTED) return false;
+        state = State.UNSUPPORTED;
+        failureCode = code;
+        return true;
+    }
+
     public synchronized boolean retry() {
         if (state != State.FAILED) return false;
         state = State.WAITING;

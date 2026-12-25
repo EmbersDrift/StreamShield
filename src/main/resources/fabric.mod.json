@@ -22,12 +22,12 @@
     "live_hider.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.19.5",
-    "minecraft": "26.3",
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*",
-    "architectury": ">=22.0.2",
-    "cloth-config": ">=26.3.159"
+    "architectury": ">=22.1.9",
+    "cloth-config": ">=26.3.172"
   },
   "suggests": {
     "modmenu": "*"

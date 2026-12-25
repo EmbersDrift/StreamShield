@@ -55,6 +55,7 @@ class DiagnosticReportTest {
         overlay.addProperty("failureCode", "failed with token private-secret");
         overlay.addProperty("obsCaptureAutomaticallyVerified", true);
         overlay.addProperty("exception", "private-secret");
+        overlay.addProperty("backend", "private-secret");
         snapshot.add("overlay", overlay);
 
         String text = DiagnosticReport.serialize(snapshot);
@@ -64,7 +65,8 @@ class DiagnosticReportTest {
         assertEquals("UNKNOWN", output.get("status").getAsString());
         assertEquals("UNKNOWN", output.get("failureCode").getAsString());
         assertFalse(output.get("obsCaptureAutomaticallyVerified").getAsBoolean());
-        assertEquals(Set.of("status", "failureCode", "obsCaptureAutomaticallyVerified"), output.keySet());
+        assertEquals("UNKNOWN", output.get("backend").getAsString());
+        assertEquals(Set.of("status", "failureCode", "backend", "obsCaptureAutomaticallyVerified"), output.keySet());
     }
 
     @Test
@@ -85,6 +87,7 @@ class DiagnosticReportTest {
         JsonObject overlay = new JsonObject();
         overlay.addProperty("status", "FAILED");
         overlay.addProperty("failureCode", "MH_ENABLE_FAILED");
+        overlay.addProperty("backend", "VULKAN_WINDOW");
         snapshot.add("overlay", overlay);
 
         JsonObject output = JsonParser.parseString(DiagnosticReport.serialize(snapshot)).getAsJsonObject();
@@ -94,6 +97,7 @@ class DiagnosticReportTest {
         assertEquals(25, output.getAsJsonObject("runtime").get("javaFeature").getAsInt());
         assertEquals("FAILED", output.getAsJsonObject("overlay").get("status").getAsString());
         assertEquals("MH_ENABLE_FAILED", output.getAsJsonObject("overlay").get("failureCode").getAsString());
+        assertEquals("VULKAN_WINDOW", output.getAsJsonObject("overlay").get("backend").getAsString());
     }
 
     @Test

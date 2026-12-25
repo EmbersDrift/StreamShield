@@ -10,6 +10,8 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
@@ -21,6 +23,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
  */
 @Mixin(Hud.class)
 public class GuiMixin {
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/DeltaTracker;)V", at = @At("TAIL"))
+    private void observeHudExtraction(CallbackInfo ci) {
+        var renderer = LiveHider.getRenderer();
+        if (renderer != null) renderer.markGuiExtraction();
+    }
+
     @WrapOperation(
         method = "extractSelectedItemName(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getHoverName()Lnet/minecraft/network/chat/Component;")
@@ -28,7 +36,7 @@ public class GuiMixin {
     private Component normalizeSelectedItemName(ItemStack stack, Operation<Component> original) {
         // Keep other mods' name hooks in the chain, even when replacing the displayed name.
         Component name = original.call(stack);
-        return ItemNameNormalizer.shouldNormalize(stack) ? stack.getItemName() : name;
+        return ItemNameNormalizer.shouldNormalize(stack) ? ItemNameNormalizer.displayName(stack) : name;
     }
 
     @ModifyVariable(

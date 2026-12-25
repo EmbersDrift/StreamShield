@@ -3,8 +3,6 @@ package livehider.mixin;
 import livehider.LiveHider;
 import livehider.overlay.OverlayRenderer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.client.gui.screens.Overlay;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -30,9 +28,11 @@ public class MinecraftMixin {
         }
     }
 
-    @Inject(method = "renderFrame(Z)V", at = @At("HEAD"))
+    @Inject(method = "runTick(Z)V", at = @At("HEAD"))
     private void onRender(boolean tick, CallbackInfo ci) {
         LiveHider.beginOverlayFrame();
+        livehider.client.PrivacyShield.checkAvailability();
+        livehider.client.PrivacyPresets.tick();
     }
 
     @Inject(method = "close()V", at = @At("HEAD"))

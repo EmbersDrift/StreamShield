@@ -2,10 +2,10 @@ name: Build & Release
 
 on:
   push:
-    branches: [ main, 'mc/26.1' ]
+    branches: [ 'mc/26.3' ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ main, 'mc/26.1' ]
+    branches: [ 'mc/26.3' ]
   workflow_dispatch:
 
 permissions:
@@ -30,9 +30,6 @@ jobs:
       - name: Build (Fabric)
         run: ./gradlew.bat build --no-daemon
 
-      - name: Build (NeoForge)
-        run: ./gradlew.bat -p neoforge build --no-daemon
-
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -40,7 +37,6 @@ jobs:
           if-no-files-found: error
           path: |
             build/libs/*.jar
-            neoforge/build/libs/*.jar
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

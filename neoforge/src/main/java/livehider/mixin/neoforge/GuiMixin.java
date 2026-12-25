@@ -4,7 +4,7 @@ import livehider.LiveHider;
 import livehider.component.AllDefaultOverlayComponents;
 import livehider.text.ItemNameNormalizer;
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.gui.Hud;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -15,13 +15,13 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
 /** Routes every NeoForge 26.1 GUI layer belonging to the main HUD to the overlay. */
-@Mixin(Hud.class)
+@Mixin(Gui.class)
 public class GuiMixin {
     @WrapOperation(method = "extractSelectedItemName(Lnet/minecraft/client/gui/GuiGraphicsExtractor;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getHoverName()Lnet/minecraft/network/chat/Component;"))
     private Component normalizeSelectedItemName(ItemStack stack, Operation<Component> original) {
         // Keep other mods' name hooks in the chain, even when replacing the displayed name.
         Component name = original.call(stack);
-        return ItemNameNormalizer.shouldNormalize(stack) ? stack.getItemName() : name;
+        return ItemNameNormalizer.shouldNormalize(stack) ? ItemNameNormalizer.displayName(stack) : name;
     }
 
     @ModifyVariable(method = "displayScoreboardSidebar(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/scores/Objective;)V", at = @At("HEAD"), argsOnly = true)

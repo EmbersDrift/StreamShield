@@ -9,9 +9,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * 26.3 replaced the builder-style {@code SignText} API (no-arg ctor + {@code setMessage(int, …)} /
- * {@code getMessage(int, boolean)}) with an immutable list-based one: {@code SignText(front, back,
- * color, glowing)} + {@code getMessages(boolean front)}.
+ * 26.3+ uses an immutable list-based {@code SignText(unfiltered, filtered, color, glowing)} API
+ * with {@code getMessages(boolean filtered)}.
  */
 class SignTextFilterTest {
     private static List<Component> lines(String text) {
@@ -22,8 +21,8 @@ class SignTextFilterTest {
         return List.copyOf(list);
     }
 
-    private static SignText of(String front, String back, DyeColor color, boolean glowing) {
-        return new SignText(lines(front), lines(back), color, glowing);
+    private static SignText of(String unfiltered, String filtered, DyeColor color, boolean glowing) {
+        return new SignText(lines(unfiltered), lines(filtered), color, glowing);
     }
 
     @Test void disabledPreservesIdentity() {
@@ -36,10 +35,10 @@ class SignTextFilterTest {
         SignText source = of("secret", "secret", DyeColor.RED, true);
         SignText display = SignTextFilter.rewrite(source, false, true, false,
             value -> { throw new AssertionError("Blank must override filtering"); });
-        for (boolean front : new boolean[] { true, false }) {
+        for (boolean filtered : new boolean[] { true, false }) {
             for (int i = 0; i < SignText.LINES; i++) {
-                assertEquals("", display.getMessages(front).get(i).getString());
-                assertEquals("secret", source.getMessages(front).get(i).getString());
+                assertEquals("", display.getMessages(filtered).get(i).getString());
+                assertEquals("secret", source.getMessages(filtered).get(i).getString());
             }
         }
         assertEquals(DyeColor.RED, display.getColor());
@@ -47,7 +46,6 @@ class SignTextFilterTest {
     }
 
     @Test void filtersSelectedVariantWithoutChangingEitherSourceArray() {
-        // getMessages(true) is the variant SignTextFilter rewrites; the other must stay untouched.
         SignText source = of("unfiltered", "secret filtered", DyeColor.BLACK, false);
         SignText display = SignTextFilter.rewrite(source, true, false, true,
             value -> SafeText.rewriteNode(value, s -> s.replace("secret", "***")));

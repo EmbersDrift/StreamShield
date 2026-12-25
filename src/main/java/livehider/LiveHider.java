@@ -8,7 +8,6 @@ import livehider.overlay.OverlayHook;
 import livehider.overlay.OverlayHookException;
 import livehider.overlay.OverlayLifecycle;
 import livehider.overlay.OverlayRenderer;
-import livehider.overlay.OverlayPipelines;
 import livehider.overlay.OverlayUtils;
 import livehider.text.Redactor;
 import net.minecraft.client.Minecraft;
@@ -36,13 +35,16 @@ public final class LiveHider {
     public static boolean getIsInitialized() { return LIFECYCLE.state() == OverlayLifecycle.State.READY; }
     public static String getOverlayStatus() { return LIFECYCLE.state().name(); }
     public static String getOverlayFailureCode() { return LIFECYCLE.failureCode(); }
+    public static String getOverlayBackend() {
+        var device = com.mojang.blaze3d.systems.RenderSystem.tryGetDevice();
+        return device == null ? "WAITING" : livehider.overlay.OverlayBackend.select(device.getDeviceInfo().backendName()).name();
+    }
     public static IOverlayAPI getAPI() { return api; }
 
     @Nullable
     public static OverlayRenderer getRenderer() { return getIsInitialized() ? renderer : null; }
 
     public static void init() {
-        OverlayPipelines.initialize();
         LiveHiderConfig.init();
         AllDefaultOverlayComponents.init();
         LiveHiderConfig.ensureFile();
@@ -73,7 +75,8 @@ public final class LiveHider {
     public static void beginOverlayFrame() {
         if (!getIsInitialized()) disposeRenderer();
         Minecraft minecraft = Minecraft.getInstance();
-        if (LIFECYCLE.beginAttempt(OverlayHook.isPlatformSupported(),
+        boolean windowReady = minecraft.getWindow().getWidth() > 0 && minecraft.getWindow().getHeight() > 0;
+        if (windowReady && LIFECYCLE.beginAttempt(OverlayHook.isPlatformSupported(),
                 minecraft.gui.overlay() instanceof LoadingOverlay)) {
             initRender();
         }
@@ -95,7 +98,11 @@ public final class LiveHider {
         } catch (Throwable error) {
             String code = error instanceof OverlayHookException hookError
                 ? hookError.getCode() : "INITIALIZATION_FAILED";
-            reportOverlayFailure(code);
+            if ("UNSUPPORTED_BACKEND".equals(code)) {
+                reportOverlayUnsupported(code);
+            } else {
+                reportOverlayFailure(code);
+            }
             disposeRenderer();
         }
     }
@@ -107,6 +114,17 @@ public final class LiveHider {
             LOGGER.error("StreamShield overlay unavailable: {}", code);
             OverlayUtils.showToast(Component.literal("StreamShield overlay unavailable"),
                 Component.literal(code + " - open the pre-stream check."));
+        }
+    }
+
+    public static void reportOverlayUnsupported(String code) {
+        if (LIFECYCLE.unsupported(code)) {
+            api = new DummyOverlayAPI();
+            LOGGER.warn("StreamShield OBS overlay disabled on unsupported graphics backend: {}; text/skin privacy remains active.", code);
+            OverlayUtils.showToast(
+                Component.translatable("live_hider.toast.overlay_unsupported.title"),
+                Component.translatable("live_hider.toast.overlay_unsupported.other")
+            );
         }
     }
 

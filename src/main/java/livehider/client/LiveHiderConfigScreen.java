@@ -7,6 +7,7 @@ import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import me.shedaniel.clothconfig2.api.ConfigScreen;
 import me.shedaniel.clothconfig2.impl.builders.SubCategoryBuilder;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -72,6 +73,11 @@ public final class LiveHiderConfigScreen {
             .gui.setScreen(LiveHiderPreflightScreen.create(create(parentScreen)));
     }
 
+    private static void openPrivacyTools() {
+        if (activeConfigScreen != null) activeConfigScreen.saveAll(false);
+        net.minecraft.client.Minecraft.getInstance().gui.setScreen(PrivacyToolsScreen.create(create(parentScreen)));
+    }
+
     /** Extract the last path segment (after the final '.') from a component id, e.g. "live_hider.live_hider.debug_menu" -> "debug_menu". */
     private static String lastSegment(String id) {
         int dot = id.lastIndexOf('.');
@@ -79,6 +85,7 @@ public final class LiveHiderConfigScreen {
     }
 
     public static Screen create(Screen parent) {
+        PrivacyShield.protectConfiguration();
         parentScreen = parent;
         LiveHiderConfig config = LiveHiderConfig.get();
         ConfigBuilder builder = ConfigBuilder.create()
@@ -95,6 +102,27 @@ public final class LiveHiderConfigScreen {
 
         // ---- General / redaction + skin mode ----
         ConfigCategory general = builder.getOrCreateCategory(t("live_hider.category.general"));
+        general.addEntry(e.startBooleanToggle(t("live_hider.shield.enabled"), config.protectConfigUi)
+            .setDefaultValue(false).setTooltip(t("live_hider.shield.hint"))
+            .setSaveConsumer(v -> {
+                config.protectConfigUi = v;
+                if (v) PrivacyShield.protectConfiguration();
+                // Disabling the preference does not release an already latched session.
+            }).build());
+        general.addEntry(new ActionButtonEntry(t("live_hider.shield.resume"), t("live_hider.shield.resume"), () -> {
+            if (activeConfigScreen != null) activeConfigScreen.saveAll(false);
+            PrivacyShield.confirmResume();
+        }, PrivacyShield::active));
+        general.addEntry(e.startBooleanToggle(t("live_hider.tools.server_profiles"), config.serverProfiles)
+            .setDefaultValue(false).setTooltip(t("live_hider.tools.server_profiles_hint"))
+            .setSaveConsumer(v -> config.serverProfiles = v).build());
+        general.addEntry(new ActionButtonEntry(t("live_hider.tools.title"), t("live_hider.tools.title"), LiveHiderConfigScreen::openPrivacyTools));
+        general.addEntry(e.startBooleanToggle(t("live_hider.tools.tooltips"), config.redactItemTooltips)
+            .setDefaultValue(false).setSaveConsumer(v -> config.redactItemTooltips = v).build());
+        general.addEntry(e.startBooleanToggle(t("live_hider.tools.container_titles"), config.redactContainerTitles)
+            .setDefaultValue(false).setSaveConsumer(v -> config.redactContainerTitles = v).build());
+        general.addEntry(e.startBooleanToggle(t("live_hider.tools.books"), config.redactBooks)
+            .setDefaultValue(false).setSaveConsumer(v -> config.redactBooks = v).build());
         general.addEntry(e.startBooleanToggle(t("live_hider.sign_filter"), config.filterSignText)
             .setDefaultValue(true).setTooltip(t("live_hider.sign_filter.tooltip"))
             .setSaveConsumer(v -> config.filterSignText = v).build());
@@ -148,15 +176,27 @@ public final class LiveHiderConfigScreen {
             .setTooltip(t("live_hider.anonymize_names.tooltip"))
             .setSaveConsumer(v -> config.anonymizeNames = v)
             .build());
-        names.addEntry(e.startTextField(t("live_hider.name_template"), config.nameTemplate)
+        var nameTemplateEntry = e.startTextField(t("live_hider.name_template"), config.nameTemplate)
             .setDefaultValue("[Player]#")
             .setTooltip(t("live_hider.name_template.tooltip"))
             .setSaveConsumer(v -> config.nameTemplate = v)
-            .build());
+            .build();
+        for (var child : nameTemplateEntry.children()) {
+            if (child instanceof EditBox editBox) {
+                editBox.addFormatter((visible, offset) -> NameInputFormatter.format(
+                    editBox.getValue(), visible, offset));
+            }
+        }
+        names.addEntry(nameTemplateEntry);
         names.addEntry(e.startIntField(t("live_hider.name_digits"), config.nameDigits)
             .setDefaultValue(4)
             .setTooltip(t("live_hider.name_digits.tooltip"))
             .setSaveConsumer(v -> config.nameDigits = v)
+            .build());
+        names.addEntry(e.startBooleanToggle(t("live_hider.anonymize_self_name"), config.anonymizeSelfName)
+            .setDefaultValue(true)
+            .setTooltip(t("live_hider.anonymize_self_name.tooltip"))
+            .setSaveConsumer(v -> config.anonymizeSelfName = v)
             .build());
         names.addEntry(e.startStringDropdownMenu(t("live_hider.self_name_mode"), config.selfNameMode)
             .setDefaultValue("HIDE")
@@ -164,11 +204,18 @@ public final class LiveHiderConfigScreen {
             .setTooltip(t("live_hider.self_name_mode.tooltip"))
             .setSaveConsumer(v -> config.selfNameMode = v)
             .build());
-        names.addEntry(e.startTextField(t("live_hider.self_custom_name"), config.selfCustomName)
+        var selfNameEntry = e.startTextField(t("live_hider.self_custom_name"), config.selfCustomName)
             .setDefaultValue("")
             .setTooltip(t("live_hider.self_custom_name.tooltip"))
             .setSaveConsumer(v -> config.selfCustomName = v)
-            .build());
+            .build();
+        for (var child : selfNameEntry.children()) {
+            if (child instanceof EditBox editBox) {
+                editBox.addFormatter((visible, offset) -> NameInputFormatter.format(
+                    editBox.getValue(), visible, offset));
+            }
+        }
+        names.addEntry(selfNameEntry);
         names.addEntry(e.startBooleanToggle(t("live_hider.sanitize_chat"), config.sanitizeChatInput)
             .setDefaultValue(true)
             .setTooltip(t("live_hider.sanitize_chat.tooltip"))
@@ -242,6 +289,11 @@ public final class LiveHiderConfigScreen {
             .setTooltip(t("live_hider.scoreboard.enabled_group.tooltip"))
             .build());
         scoreboard.addEntry(e.startTextDescription(t("live_hider.scoreboard.desc")).build());
+        scoreboard.addEntry(e.startBooleanToggle(t("live_hider.scoreboard.diagnostics"), config.scoreboardDiagnostics)
+            .setDefaultValue(false)
+            .setTooltip(t("live_hider.scoreboard.diagnostics.tooltip"))
+            .setSaveConsumer(v -> config.scoreboardDiagnostics = v)
+            .build());
         scoreboard.addEntry(e.startTextDescription(t("live_hider.scoreboard.actions_hint")).build());
         scoreboard.addEntry(e.startTextDescription(t("live_hider.scoreboard.disclaimer")).build());
         for (int i = 0; i < config.scoreboardRules.size(); i++) {
@@ -254,11 +306,19 @@ public final class LiveHiderConfigScreen {
                 .setTooltip(t("live_hider.scoreboard.enabled.tooltip"))
                 .setSaveConsumer(v -> config.scoreboardRules.get(idx).enabled = v)
                 .build());
-            sub.add(e.startTextField(t("live_hider.scoreboard.key"), rule.key)
+            var keyEntry = e.startTextField(t("live_hider.scoreboard.key"), rule.key)
                 .setDefaultValue("")
                 .setTooltip(t("live_hider.scoreboard.key.tooltip"))
                 .setSaveConsumer(v -> config.scoreboardRules.get(idx).key = v)
-                .build());
+                .build();
+            for (var child : keyEntry.children()) {
+                if (child instanceof net.minecraft.client.gui.components.EditBox editBox)
+                    editBox.setMaxLength(Math.max(32768, rule.key.length()));
+            }
+            keyEntry.setValue(rule.key);
+            sub.add(keyEntry);
+            sub.add(new ScoreboardPreviewEntry(keyEntry::getValue));
+            sub.add(e.startTextDescription(t("live_hider.scoreboard.preview.hint")).build());
             sub.add(e.startTextField(t("live_hider.scoreboard.replacement"), rule.replacement)
                 .setDefaultValue("")
                 .setTooltip(t("live_hider.scoreboard.replacement.tooltip"))

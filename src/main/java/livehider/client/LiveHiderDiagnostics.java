@@ -27,7 +27,7 @@ public final class LiveHiderDiagnostics {
     public enum HudComponent {
         DEBUG_MENU("debug_menu"), CHAT("chat"), CHAT_BAR("chat_bar"), PLAYER_LIST("player_list"),
         SUBTITLES("subtitles"), SCOREBOARDS("scoreboards"), ACTIONBAR("actionbar"),
-        TITLE_SUBTITLE("title_subtitle"), EFFECTS("effects"), MAIN_HUD("main_hud");
+        TITLE_SUBTITLE("title_subtitle"), EFFECTS("effects"), MAIN_HUD("main_hud"), HITBOXES("hitboxes");
 
         private final String key;
 
@@ -47,6 +47,7 @@ public final class LiveHiderDiagnostics {
                 case TITLE_SUBTITLE -> AllDefaultOverlayComponents.titleSubtitle;
                 case EFFECTS -> AllDefaultOverlayComponents.effects;
                 case MAIN_HUD -> AllDefaultOverlayComponents.mainHud;
+                case HITBOXES -> AllDefaultOverlayComponents.hitboxes;
             };
         }
     }
@@ -103,6 +104,7 @@ public final class LiveHiderDiagnostics {
         JsonObject overlay = new JsonObject();
         overlay.addProperty("status", status());
         overlay.addProperty("failureCode", failureCode());
+        overlay.addProperty("backend", LiveHider.getOverlayBackend());
         overlay.addProperty("obsCaptureAutomaticallyVerified", false);
         report.add("overlay", overlay);
         JsonObject settings = new JsonObject();
