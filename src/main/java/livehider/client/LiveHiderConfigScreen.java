@@ -124,13 +124,13 @@ public final class LiveHiderConfigScreen {
         general.addEntry(e.startBooleanToggle(t("live_hider.tools.books"), config.redactBooks)
             .setDefaultValue(false).setSaveConsumer(v -> config.redactBooks = v).build());
         general.addEntry(e.startBooleanToggle(t("live_hider.sign_filter"), config.filterSignText)
-            .setDefaultValue(true).setTooltip(t("live_hider.sign_filter.tooltip"))
+            .setDefaultValue(false).setTooltip(t("live_hider.sign_filter.tooltip"))
             .setSaveConsumer(v -> config.filterSignText = v).build());
         general.addEntry(e.startBooleanToggle(t("live_hider.sign_blank"), config.hideSignText)
             .setDefaultValue(false).setTooltip(t("live_hider.sign_blank.tooltip"))
             .setSaveConsumer(v -> config.hideSignText = v).build());
         general.addEntry(e.startBooleanToggle(t("live_hider.redact_enabled"), config.redactEnabled)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.redact_enabled.tooltip"))
             .setSaveConsumer(v -> config.redactEnabled = v)
             .build());
@@ -140,12 +140,12 @@ public final class LiveHiderConfigScreen {
             .setSaveConsumer(v -> config.redactReplacement = v)
             .build());
         general.addEntry(e.startBooleanToggle(t("live_hider.auto_grab_server"), config.autoGrabServer)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.auto_grab_server.tooltip"))
             .setSaveConsumer(v -> config.autoGrabServer = v)
             .build());
         general.addEntry(e.startBooleanToggle(t("live_hider.redact_preset"), config.redactPresetEnabled)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.redact_preset.tooltip"))
             .setSaveConsumer(v -> config.redactPresetEnabled = v)
             .build());
@@ -172,7 +172,7 @@ public final class LiveHiderConfigScreen {
         // ---- Names ----
         ConfigCategory names = builder.getOrCreateCategory(t("live_hider.category.names"));
         names.addEntry(e.startBooleanToggle(t("live_hider.anonymize_names"), config.anonymizeNames)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.anonymize_names.tooltip"))
             .setSaveConsumer(v -> config.anonymizeNames = v)
             .build());
@@ -194,7 +194,7 @@ public final class LiveHiderConfigScreen {
             .setSaveConsumer(v -> config.nameDigits = v)
             .build());
         names.addEntry(e.startBooleanToggle(t("live_hider.anonymize_self_name"), config.anonymizeSelfName)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.anonymize_self_name.tooltip"))
             .setSaveConsumer(v -> config.anonymizeSelfName = v)
             .build());
@@ -217,7 +217,7 @@ public final class LiveHiderConfigScreen {
         }
         names.addEntry(selfNameEntry);
         names.addEntry(e.startBooleanToggle(t("live_hider.sanitize_chat"), config.sanitizeChatInput)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.sanitize_chat.tooltip"))
             .setSaveConsumer(v -> config.sanitizeChatInput = v)
             .build());
@@ -276,7 +276,7 @@ public final class LiveHiderConfigScreen {
         // ---- Items ----
         ConfigCategory items = builder.getOrCreateCategory(t("live_hider.category.items"));
         items.addEntry(e.startBooleanToggle(t("live_hider.normalize_items"), config.normalizeItemNames)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setTooltip(t("live_hider.normalize_items.tooltip"))
             .setSaveConsumer(v -> config.normalizeItemNames = v)
             .build());
@@ -284,7 +284,7 @@ public final class LiveHiderConfigScreen {
         // ---- Scoreboard chain rules ----
         ConfigCategory scoreboard = builder.getOrCreateCategory(t("live_hider.category.scoreboard"));
         scoreboard.addEntry(e.startBooleanToggle(t("live_hider.scoreboard.enabled_group"), config.scoreboardEnabled)
-            .setDefaultValue(true)
+            .setDefaultValue(false)
             .setSaveConsumer(v -> config.scoreboardEnabled = v)
             .setTooltip(t("live_hider.scoreboard.enabled_group.tooltip"))
             .build());
@@ -388,7 +388,7 @@ public final class LiveHiderConfigScreen {
             if (comp.canAutoHide()) {
                 overlayCat.addEntry(e.startBooleanToggle(
                         Component.translatable(labelKey + ".autohide"), comp.isAutoHideEnabled())
-                    .setDefaultValue(true)
+                    .setDefaultValue(false)
                     .setTooltip(Component.translatable(labelKey + ".autohide.tooltip"))
                     .setSaveConsumer(comp::setAutoHideEnabled)
                     .build());

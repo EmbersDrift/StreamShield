@@ -2,6 +2,10 @@
 
 ## v1.1.5
 
+### Changed
+
+- Default all boolean privacy and overlay switches (including HUD component toggles and Auto-Hide) to off (`false`) on fresh installs so new users are never caught off guard before configuring StreamShield.
+
 ### Removed
 
 - Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
