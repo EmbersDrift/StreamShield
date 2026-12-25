@@ -18,17 +18,26 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class CaptureExcludedWindow implements AutoCloseable {
     public static final int EXCLUDED_FROM_CAPTURE = 0x11;
     private static final int ULW_ALPHA = 2;
+    private static final int WM_SIZE = 0x0005;
+    private static final int WM_NCDESTROY = 0x0082;
+    private static final int WM_ENTERSIZEMOVE = 0x0231;
+    private static final int WM_EXITSIZEMOVE = 0x0232;
+    private static final int SIZE_MINIMIZED = 1;
+    private static final int SWP_NOSIZE_NOZORDER_NOACTIVATE = 1 | 4 | 16;
     private static final int PTR_SIZE = Native.POINTER_SIZE;
     private static final int ULW_INFO_SIZE = PTR_SIZE == 8 ? 80 : 40;
     private static final AtomicLong NEXT = new AtomicLong();
 
     private final Pointer owner;
-    private final WString className = new WString("StreamShieldPrivate" + NEXT.incrementAndGet());
+    private final long instanceId = NEXT.incrementAndGet();
+    private final Pointer subclassId = Pointer.createConstant(0x5353_4800L + instanceId);
+    private final WString className = new WString("StreamShieldPrivate" + instanceId);
     private final WindowProc procedure = (hwnd, message, wParam, lParam) -> {
         if (message == 0x84) return Pointer.createConstant(-1); // HTTRANSPARENT
         if (message == 0x21) return Pointer.createConstant(3); // MA_NOACTIVATE
         return DirectUser32.DefWindowProcW(hwnd, message, wParam, lParam);
     };
+    private final SubclassProc ownerSubclassProc = this::onOwnerMessage;
     private final WndClass definition = new WndClass();
     private Pointer window, memoryDc, bitmap, previousBitmap, pixels;
     private ByteBuffer dibPixels;
@@ -50,7 +59,8 @@ public final class CaptureExcludedWindow implements AutoCloseable {
     private int width, height;
     private int offsetX, offsetY, windowX = Integer.MIN_VALUE, windowY = Integer.MIN_VALUE;
     private int originX, originY;
-    private boolean registered, closed, shown;
+    private boolean registered, closed, shown, subclassInstalled, restoreAfterMove;
+    private volatile boolean ownerMovingOrSizing;
 
     public CaptureExcludedWindow(long ownerHandle) {
         if (ownerHandle == 0L) fail();
@@ -77,10 +87,79 @@ public final class CaptureExcludedWindow implements AutoCloseable {
                 0, 0, 1, 1, owner, null, definition.hInstance, null);
             if (window == null || !DirectUser32.SetWindowDisplayAffinity(window, EXCLUDED_FROM_CAPTURE)
                     || captureAffinity() != EXCLUDED_FROM_CAPTURE) fail();
+            installOwnerSubclass();
         } catch (RuntimeException | LinkageError error) {
             close();
             throw error;
         }
+    }
+
+    private void installOwnerSubclass() {
+        try {
+            subclassInstalled = Comctl32.INSTANCE.SetWindowSubclass(owner, ownerSubclassProc, subclassId, null);
+        } catch (RuntimeException | LinkageError ignored) {
+            subclassInstalled = false;
+        }
+    }
+
+    private void removeOwnerSubclass() {
+        if (!subclassInstalled) return;
+        subclassInstalled = false;
+        try {
+            Comctl32.INSTANCE.RemoveWindowSubclass(owner, ownerSubclassProc, subclassId);
+        } catch (RuntimeException | LinkageError ignored) {
+        }
+    }
+
+    private Pointer onOwnerMessage(Pointer hwnd, int message, Pointer wParam, Pointer lParam,
+                                   Pointer idSubclass, Pointer refData) {
+        if (message == WM_ENTERSIZEMOVE) {
+            // Windows blocks the render loop during modal drag/resize; hide immediately so the
+            // top-level private window never floats behind at the old position.
+            restoreAfterMove = shown;
+            ownerMovingOrSizing = true;
+            hide();
+        } else if (message == WM_SIZE) {
+            long type = Pointer.nativeValue(wParam);
+            if (type == SIZE_MINIMIZED) {
+                restoreAfterMove = false;
+                hide();
+            } else if (ownerMovingOrSizing) {
+                // Window dimensions changed during resize; wait for a freshly sized frame instead
+                // of restoring stale-dimension pixels on exit.
+                restoreAfterMove = false;
+            }
+        } else if (message == WM_EXITSIZEMOVE) {
+            ownerMovingOrSizing = false;
+            windowX = Integer.MIN_VALUE;
+            windowY = Integer.MIN_VALUE;
+            boolean shouldRestore = restoreAfterMove;
+            restoreAfterMove = false;
+            if (shouldRestore && !closed && window != null && width > 0 && height > 0
+                    && DirectUser32.IsWindowVisible(owner) && !DirectUser32.IsIconic(owner)
+                    && owner.equals(DirectUser32.GetForegroundWindow())) {
+                try {
+                    locate();
+                    if (DirectUser32.SetWindowPos(window, null, originX, originY, 0, 0, SWP_NOSIZE_NOZORDER_NOACTIVATE)) {
+                        windowX = originX;
+                        windowY = originY;
+                        DirectUser32.ShowWindow(window, 4); // SW_SHOWNOACTIVATE
+                        shown = true;
+                    }
+                } catch (RuntimeException | LinkageError ignored) {
+                    hide();
+                }
+            }
+        } else if (message == WM_NCDESTROY) {
+            ownerMovingOrSizing = false;
+            restoreAfterMove = false;
+            removeOwnerSubclass();
+        }
+        return DirectComctl32.DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    boolean isOwnerMovingOrSizing() {
+        return ownerMovingOrSizing;
     }
 
     private void initUlwInfo() {
@@ -113,13 +192,13 @@ public final class CaptureExcludedWindow implements AutoCloseable {
 
     public boolean canDisplay() {
         pump();
-        boolean visible = !closed && DirectUser32.IsWindowVisible(owner)
+        boolean visible = !closed && !ownerMovingOrSizing && DirectUser32.IsWindowVisible(owner)
             && !DirectUser32.IsIconic(owner) && owner.equals(DirectUser32.GetForegroundWindow());
         if (!visible) hide();
         else if (window != null && shown) {
             locate();
             if (originX != windowX || originY != windowY) {
-                if (!DirectUser32.SetWindowPos(window, null, originX, originY, 0, 0, 1 | 4 | 16)) fail();
+                if (!DirectUser32.SetWindowPos(window, null, originX, originY, 0, 0, SWP_NOSIZE_NOZORDER_NOACTIVATE)) fail();
                 windowX = originX; windowY = originY;
             }
         }
@@ -148,7 +227,7 @@ public final class CaptureExcludedWindow implements AutoCloseable {
 
     private boolean checkForegroundVisible() {
         pump();
-        boolean visible = !closed && DirectUser32.IsWindowVisible(owner)
+        boolean visible = !closed && !ownerMovingOrSizing && DirectUser32.IsWindowVisible(owner)
             && !DirectUser32.IsIconic(owner) && owner.equals(DirectUser32.GetForegroundWindow());
         if (!visible) hide();
         return visible;
@@ -234,6 +313,9 @@ public final class CaptureExcludedWindow implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        ownerMovingOrSizing = false;
+        restoreAfterMove = false;
+        removeOwnerSubclass();
         hide();
         releaseBitmap();
         if (window != null) DirectUser32.DestroyWindow(window);
@@ -270,6 +352,21 @@ public final class CaptureExcludedWindow implements AutoCloseable {
         static native Pointer SelectObject(Pointer dc, Pointer object);
         static native boolean DeleteObject(Pointer object);
         static native boolean DeleteDC(Pointer dc);
+    }
+
+    static final class DirectComctl32 {
+        static { Native.register("comctl32"); }
+        static native Pointer DefSubclassProc(Pointer window, int message, Pointer wParam, Pointer lParam);
+    }
+
+    public interface SubclassProc extends StdCallLibrary.StdCallCallback {
+        Pointer invoke(Pointer hwnd, int message, Pointer wParam, Pointer lParam, Pointer idSubclass, Pointer refData);
+    }
+
+    public interface Comctl32 extends StdCallLibrary {
+        Comctl32 INSTANCE = Native.load("comctl32", Comctl32.class);
+        boolean SetWindowSubclass(Pointer window, SubclassProc proc, Pointer idSubclass, Pointer refData);
+        boolean RemoveWindowSubclass(Pointer window, SubclassProc proc, Pointer idSubclass);
     }
 
     public interface WindowProc extends StdCallLibrary.StdCallCallback {

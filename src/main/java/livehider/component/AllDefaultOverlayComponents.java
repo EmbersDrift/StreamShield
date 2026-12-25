@@ -7,7 +7,7 @@ import livehider.component.type.HUDOverlayComponent;
  * The default obs-overlay HUD components. Ported from obs-overlay (MIT, author zziger).
  */
 public final class AllDefaultOverlayComponents {
-    public static IOverlayComponent debugMenu = new HUDOverlayComponent(LiveHider.id("debug_menu"), true, false);
+    public static IOverlayComponent debugMenu = new HUDOverlayComponent(LiveHider.id("debug_menu"), false, false);
     public static IOverlayComponent chat = new HUDOverlayComponent(LiveHider.id("chat"), false, true);
     public static IOverlayComponent chatBar = new HUDOverlayComponent(LiveHider.id("chat_bar"), false, false);
     public static IOverlayComponent playerList = new HUDOverlayComponent(LiveHider.id("player_list"), false, false);

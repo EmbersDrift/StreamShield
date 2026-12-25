@@ -199,6 +199,14 @@ public final class OverlaySmoke implements ClientModInitializer {
                     (com.sun.jna.Pointer) field(nativeWindow, "window"))
                 && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff,
                 "cachedHudReappearsAfterFocusReturnsWithoutNewExtraction");
+            var ownerHwnd = (com.sun.jna.Pointer) field(nativeWindow, "owner");
+            var overlayHwnd = (com.sun.jna.Pointer) field(nativeWindow, "window");
+            Focus.INSTANCE.SendMessageW(ownerHwnd, 0x0231, null, null);
+            boolean hiddenDuringDrag = !CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(overlayHwnd);
+            Focus.INSTANCE.SendMessageW(ownerHwnd, 0x0232, null, null);
+            boolean restoredAfterDrag = CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(overlayHwnd)
+                && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff;
+            require(hiddenDuringDrag && restoredAfterDrag, "privateWindowHidesDuringDragAndRestoresOnRelease");
             // Phase 7: exercise WINDOW_COMPOSITE pipeline directly on Vulkan GPU.
             int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
             syntheticSecondaryLayer = new TextureTarget("Smoke synthetic layer", w, h, GpuFormat.RGBA8_UNORM, null);
@@ -410,6 +418,7 @@ public final class OverlaySmoke implements ClientModInitializer {
         boolean AttachThreadInput(int first, int second, boolean attach);
         boolean SetForegroundWindow(com.sun.jna.Pointer window);
         boolean BringWindowToTop(com.sun.jna.Pointer window);
+        com.sun.jna.Pointer SendMessageW(com.sun.jna.Pointer window, int msg, com.sun.jna.Pointer wParam, com.sun.jna.Pointer lParam);
     }
     public interface ThreadId extends com.sun.jna.win32.StdCallLibrary {
         ThreadId INSTANCE = com.sun.jna.Native.load("kernel32", ThreadId.class);

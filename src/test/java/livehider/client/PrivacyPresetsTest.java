@@ -34,7 +34,29 @@ class PrivacyPresetsTest {
         assertFalse(current.redactBooks);
     }
     @Test void configurationProtectionIsOptInByDefault() {
-        assertFalse(new LiveHiderConfig().protectConfigUi);
+        var c = new LiveHiderConfig();
+        assertFalse(c.protectConfigUi);
+        assertFalse(c.hideAllScreens);
+        assertFalse(c.overlayHandledScreensEnabled);
+        assertFalse(c.showTestIcon);
+        assertFalse(c.hideHudWhenOverlayUnavailable);
+        assertFalse(c.serverProfiles);
+        assertFalse(c.redactItemTooltips);
+        assertFalse(c.redactContainerTitles);
+        assertFalse(c.redactBooks);
+        assertFalse(c.normalizeItemNames);
+        assertFalse(c.filterSignText);
+        assertFalse(c.hideSignText);
+        assertFalse(c.anonymizeNames);
+        assertFalse(c.anonymizeSelfName);
+        assertFalse(c.sanitizeChatInput);
+        assertFalse(c.redactEnabled);
+        assertFalse(c.autoGrabServer);
+        assertFalse(c.redactPresetEnabled);
+        assertFalse(c.redactStrictPresetEnabled);
+        assertFalse(c.scoreboardEnabled);
+        assertFalse(c.debugLog);
+        assertFalse(c.scoreboardDiagnostics);
     }
     @Test void malformedSettingsCannotMutateOriginal() {
         var current = new LiveHiderConfig();
