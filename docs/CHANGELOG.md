@@ -2,6 +2,17 @@
 
 ## v1.1.5
 
+### Removed
+
+- Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
+
+### Performance
+
+- Accelerated Vulkan private-window pixel conversion with 64-bit SWAR + `MemoryUtil` direct addressing (2-pixel transparent fast-skip and branchless opaque R/B swap) plus tight top-down dirty-rect tracking.
+- Switched `CaptureExcludedWindow` Win32 calls to JNA Direct Mapping over a single native scratch slab and enabled `UpdateLayeredWindowIndirect` (`prcDirty`) partial DWM uploads.
+- Added OpenGL `glScissor` bounding-box cropping, redundant GL state-change elision, and complete skip of OpenGL composite passes when the overlay target holds no visible pixels.
+- Added zero-allocation Aho-Corasick DFA literal pre-filtering (`LiteralFastFilter`), 256-entry scoreboard & sign display caches, book-view cache, copy-on-write `SafeText`, lock-free `OverlayLifecycle`/`ScoreboardSamples`/`ScoreboardDiagnostics`, zero-alloc `OverlayHook`/`OverlayRenderer`, and cached local custom skin lookup.
+
 ### Added
 
 - Native Minecraft 26.2 / 26.3 / 26.4 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window (`WDA_EXCLUDEFROMCAPTURE`). Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.

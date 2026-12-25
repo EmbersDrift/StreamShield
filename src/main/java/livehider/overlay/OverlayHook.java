@@ -14,11 +14,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Owns only StreamShield's swap hook, keeping its callback alive while native code can call it. */
 public final class OverlayHook {
-    private static final CopyOnWriteArrayList<Handler> HANDLERS = new CopyOnWriteArrayList<>();
+    private static final boolean PLATFORM_SUPPORTED = computePlatformSupported();
+    private static final Handler[] EMPTY_HANDLERS = new Handler[0];
+    private static volatile Handler[] handlers = EMPTY_HANDLERS;
+    private static final ThreadLocal<Object[]> SWAP_ARGS = ThreadLocal.withInitial(() -> new Object[1]);
     private static MinHook minHook;
     private static MinHook.wglSwapBuffers callback;
     private static Function originalFunction;
@@ -30,15 +32,44 @@ public final class OverlayHook {
 
     public interface Handler { void run(); }
 
-    public static boolean isPlatformSupported() {
+    private static boolean computePlatformSupported() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
         return os.startsWith("windows") && (arch.equals("amd64") || arch.equals("x86_64")
             || arch.equals("x64") || arch.equals("x86") || arch.equals("i386"));
     }
 
-    public static void subscribe(Handler handler) { HANDLERS.addIfAbsent(handler); }
-    public static void unsubscribe(Handler handler) { HANDLERS.remove(handler); }
+    public static boolean isPlatformSupported() {
+        return PLATFORM_SUPPORTED;
+    }
+
+    public static synchronized void subscribe(Handler handler) {
+        if (handler == null) return;
+        Handler[] current = handlers;
+        for (Handler existing : current) {
+            if (existing == handler) return;
+        }
+        Handler[] next = Arrays.copyOf(current, current.length + 1);
+        next[current.length] = handler;
+        handlers = next;
+    }
+
+    public static synchronized void unsubscribe(Handler handler) {
+        Handler[] current = handlers;
+        int index = -1;
+        for (int i = 0; i < current.length; i++) {
+            if (current[i] == handler) { index = i; break; }
+        }
+        if (index < 0) return;
+        if (current.length == 1) {
+            handlers = EMPTY_HANDLERS;
+            return;
+        }
+        Handler[] next = new Handler[current.length - 1];
+        System.arraycopy(current, 0, next, 0, index);
+        System.arraycopy(current, index + 1, next, index, current.length - index - 1);
+        handlers = next;
+    }
 
     public static synchronized void init() {
         if (enabled) return;
@@ -56,7 +87,8 @@ public final class OverlayHook {
             PointerByReference original = new PointerByReference();
             callback = hDc -> {
                 try {
-                    for (Handler handler : HANDLERS) handler.run();
+                    Handler[] snapshot = handlers;
+                    for (int i = 0; i < snapshot.length; i++) snapshot[i].run();
                 } catch (Throwable error) {
                     // Never allow a Java rendering exception to skip the original native swap.
                     try {
@@ -65,7 +97,9 @@ public final class OverlayHook {
                         // The native boundary must still forward the call even if notification fails.
                     }
                 }
-                return originalFunction.invokeInt(new Object[] { hDc }) != 0;
+                Object[] args = SWAP_ARGS.get();
+                args[0] = hDc;
+                return originalFunction.invokeInt(args) != 0;
             };
             status = minHook.MH_CreateHook(target, callback, original);
             if (status != 0) throw new OverlayHookException("MH_CREATE_FAILED");
@@ -103,7 +137,7 @@ public final class OverlayHook {
     }
 
     public static synchronized void close() {
-        HANDLERS.clear();
+        handlers = EMPTY_HANDLERS;
         if (!created) return;
         if (enabled && minHook.MH_DisableHook(target) != 0) {
             LiveHider.LOGGER.warn("StreamShield hook cleanup failed; retaining native callback.");

@@ -42,4 +42,31 @@ class OverlayPixelsTest {
         assertThrows(IllegalArgumentException.class, () -> OverlayPixels.rgbaToBgra(ByteBuffer.allocate(3), ByteBuffer.allocate(4), 1, 1));
         assertEquals(1920 * 1080 * 4, OverlayPixels.byteSize(1920, 1080));
     }
+
+    @Test void computesTightTopDownDirtyRectForDirectAndOddWidthBuffers() {
+        // 5x4 image (odd width tests both 64-bit SWAR pairs and scalar tail pixel).
+        int w = 5, h = 4;
+        var src = ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        var dst = ByteBuffer.allocateDirect(w * h * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int[] dirty = new int[4];
+        // All-transparent initial frame -> nothing changed.
+        assertFalse(OverlayPixels.rgbaToBgraDirtyRect(src, dst, w, h, dirty));
+
+        // Write one pixel at bottom-up row=3 (top of window, winY=0), x=4 (odd tail pixel).
+        int idxTopRight = (3 * w + 4) * 4;
+        src.putInt(idxTopRight, 0xff112233);
+        assertTrue(OverlayPixels.rgbaToBgraDirtyRect(src, dst, w, h, dirty));
+        assertEquals(0xff332211, dst.getInt(idxTopRight));
+        assertArrayEquals(new int[] {4, 0, 5, 1}, dirty);
+
+        // Unchanged second pass returns false.
+        assertFalse(OverlayPixels.rgbaToBgraDirtyRect(src, dst, w, h, dirty));
+
+        // Modify a pixel in bottom-up row=1 (winY=2), x=1: RGBA (R=0x20, G=0x40, B=0xff, A=0x80) -> BGRA (B=0x80, G=0x40, R=0x20, A=0x80).
+        int idxMid = (1 * w + 1) * 4;
+        src.putInt(idxMid, 0x80ff4020);
+        assertTrue(OverlayPixels.rgbaToBgraDirtyRect(src, dst, w, h, dirty));
+        assertEquals(0x80204080, dst.getInt(idxMid));
+        assertTrue(dirty[0] <= 1 && dirty[2] >= 2 && dirty[1] == 2 && dirty[3] == 3);
+    }
 }

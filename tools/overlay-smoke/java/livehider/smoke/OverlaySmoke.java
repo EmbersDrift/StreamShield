@@ -37,7 +37,7 @@ public final class OverlaySmoke implements ClientModInitializer {
     private static int controlTick;
     private static OverlaySmoke active;
     private long flickerChecks, flickerBlankFrames;
-    private com.mojang.blaze3d.pipeline.RenderTarget syntheticHitboxLayer;
+    private com.mojang.blaze3d.pipeline.RenderTarget syntheticSecondaryLayer;
     private static final java.util.List<Long> frameIntervals = new java.util.ArrayList<>();
     private static long previousFrame;
     private long benchmarkStageStarted;
@@ -238,10 +238,10 @@ public final class OverlaySmoke implements ClientModInitializer {
                 && (nativePixel(nativeWindow, mc.getWindow().getWidth() / 2, mc.getWindow().getHeight() / 2) & 0xffffff) == 0x2244ff,
                 "cachedHudReappearsAfterFocusReturnsWithoutNewExtraction");
             int w = mc.getWindow().getWidth(), h = mc.getWindow().getHeight();
-            syntheticHitboxLayer = new com.mojang.blaze3d.pipeline.TextureTarget(
-                "Smoke synthetic hitbox", w, h, false, com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
+            syntheticSecondaryLayer = new com.mojang.blaze3d.pipeline.TextureTarget(
+                "Smoke synthetic layer", w, h, false, com.mojang.blaze3d.GpuFormat.RGBA8_UNORM);
             com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
-                syntheticHitboxLayer.getColorTexture(), new org.joml.Vector4f(0.0f, 1.0f, 0.0f, 1.0f));
+                syntheticSecondaryLayer.getColorTexture(), new org.joml.Vector4f(0.0f, 1.0f, 0.0f, 1.0f));
             Object presenter = field(LiveHider.getRenderer(), "windowPresenter");
             var fb = (livehider.overlay.OverlayFramebuffer) field(LiveHider.getRenderer(), "overlayFramebuffer");
             var composedField = presenter.getClass().getDeclaredField("composed");
@@ -258,7 +258,7 @@ public final class OverlaySmoke implements ClientModInitializer {
                 composed.getColorTexture(), new org.joml.Vector4f(0));
             var compositeMethod = presenter.getClass().getDeclaredMethod("composite", com.mojang.blaze3d.pipeline.RenderTarget.class);
             compositeMethod.setAccessible(true);
-            compositeMethod.invoke(presenter, syntheticHitboxLayer);
+            compositeMethod.invoke(presenter, syntheticSecondaryLayer);
             compositeMethod.invoke(presenter, fb.object);
             screenshotPending = true;
             Screenshot.takeScreenshot(composed, image -> {
@@ -267,7 +267,7 @@ public final class OverlaySmoke implements ClientModInitializer {
                     int center = image.getPixel(image.getWidth() / 2, image.getHeight() / 2) & 0xffffff;
                     result.addProperty("vulkanCompositeCornerRgb", Integer.toHexString(corner));
                     result.addProperty("vulkanCompositeCenterRgb", Integer.toHexString(center));
-                    require(corner == 0x00ff00 && center == 0x2244ff, "vulkanWindowCompositeBlendsHitboxAndGuiLayers");
+                    require(corner == 0x00ff00 && center == 0x2244ff, "vulkanWindowCompositeBlendsOverlayTarget");
                 } catch (Throwable error) {
                     result.addProperty("failure", error.toString());
                     finish(mc);
@@ -277,9 +277,9 @@ public final class OverlaySmoke implements ClientModInitializer {
             });
             phase = 7; ticks = 0;
         } else if (phase == 7 && !screenshotPending) {
-            if (syntheticHitboxLayer != null) {
-                syntheticHitboxLayer.destroyBuffers();
-                syntheticHitboxLayer = null;
+            if (syntheticSecondaryLayer != null) {
+                syntheticSecondaryLayer.destroyBuffers();
+                syntheticSecondaryLayer = null;
             }
             phase = 8; ticks = 0;
         } else if (phase == 8) {
