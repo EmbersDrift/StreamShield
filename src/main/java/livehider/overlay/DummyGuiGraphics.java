@@ -1,16 +1,15 @@
 package livehider.overlay;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.util.List;
 import livehider.mixin.accessor.GuiGraphicsAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.model.Model.Simple;
 import net.minecraft.client.model.object.banner.BannerFlagModel;
 import net.minecraft.client.model.object.book.BookModel;
-import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.MapRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
@@ -20,9 +19,8 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.profiling.ResultField;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.entity.BannerPatternLayers;
-import net.minecraft.world.level.block.state.properties.WoodType;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
+import org.joml.Quaternionfc;
+import org.joml.Vector3fc;
 
 /**
  * A no-op GuiGraphicsExtractor used when a hidden component should draw nothing at all.
@@ -35,36 +33,44 @@ public class DummyGuiGraphics extends GuiGraphicsExtractor {
         super(Minecraft.getInstance(), new GuiRenderState(), 0, 0);
     }
 
+    @Override
     public void nextStratum() {
-        GuiGraphicsAccessor accessor = (GuiGraphicsAccessor) this;
-        accessor.getGuiRenderState().reset();
+        ((GuiGraphicsAccessor) this).getGuiRenderState().reset();
     }
 
+    @Override
     public void blurBeforeThisStratum() {
     }
 
-    public void fill(RenderPipeline pipeline, int minX, int minY, int maxX, int maxY, int color) {
+    @Override
+    public void fill(GuiPipeline pipeline, int minX, int minY, int maxX, int maxY, int color) {
     }
 
+    @Override
     public void fillGradient(int minX, int minY, int maxX, int maxY, int colorFrom, int colorTo) {
     }
 
-    public void fill(RenderPipeline pipeline, TextureSetup textureSetup, int minX, int minY, int maxX, int maxY) {
+    @Override
+    public void fill(GuiPipeline pipeline, TextureSetup textureSetup, int minX, int minY, int maxX, int maxY) {
     }
 
-    public void blitSprite(RenderPipeline pipeline, Identifier sprite, int x, int y, int width, int height, int color) {
+    @Override
+    public void blitSprite(GuiPipeline pipeline, Identifier sprite, int x, int y, int width, int height, int color) {
     }
 
+    @Override
     public void blitSprite(
-        RenderPipeline pipeline, Identifier sprite, int textureWidth, int textureHeight, int u, int v, int x, int y, int width, int height, int color
+        GuiPipeline pipeline, Identifier sprite, int textureWidth, int textureHeight, int u, int v, int x, int y, int width, int height, int color
     ) {
     }
 
-    public void blitSprite(RenderPipeline pipeline, TextureAtlasSprite sprite, int x, int y, int width, int height, int color) {
+    @Override
+    public void blitSprite(GuiPipeline pipeline, TextureAtlasSprite sprite, int x, int y, int width, int height, int color) {
     }
 
+    @Override
     public void blit(
-        RenderPipeline pipeline,
+        GuiPipeline pipeline,
         Identifier atlas,
         int x,
         int y,
@@ -80,33 +86,37 @@ public class DummyGuiGraphics extends GuiGraphicsExtractor {
     ) {
     }
 
+    @Override
     public void text(Font font, FormattedCharSequence text, int x, int y, int color, boolean drawShadow) {
     }
 
+    @Override
     public void map(MapRenderState renderState) {
     }
 
+    @Override
     public void entity(
-        EntityRenderState renderState, float scale, Vector3f translation, Quaternionf rotation, Quaternionf overrideCameraAngle, int x0, int y0, int x1, int y1
+        EntityRenderState renderState, float scale, Vector3fc translation, Quaternionfc rotation, Quaternionfc overrideCameraAngle, int x0, int y0, int x1, int y1
     ) {
     }
 
+    @Override
     public void skin(
-        PlayerModel playerModel, Identifier texture, float rotationX, float rotationY, float pivotY, float x0, int y0, int x1, int y1, int scale
+        Simple playerModel, Identifier texture, float rotationX, float rotationY, float pivotY, float x0, int y0, int x1, int y1, int scale
     ) {
     }
 
+    @Override
     public void book(BookModel bookModel, Identifier texture, float open, float flip, float x0, int y0, int x1, int y1, int scale) {
     }
 
+    @Override
     public void bannerPattern(
         BannerFlagModel flag, DyeColor baseColor, BannerPatternLayers resultBannerPatterns, int x0, int y0, int x1, int y1
     ) {
     }
 
-    public void sign(Simple signModel, float scale, WoodType woodType, int x0, int y0, int x1, int y1) {
-    }
-
+    @Override
     public void profilerChart(List<ResultField> chartData, int x0, int y0, int x1, int y1) {
     }
 }
