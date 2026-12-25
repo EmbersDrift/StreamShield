@@ -7,12 +7,12 @@ package livehider.overlay;
 public final class OverlayLifecycle {
     public enum State { WAITING, INITIALIZING, READY, FAILED, UNSUPPORTED, CLOSED }
 
-    private State state = State.WAITING;
+    private volatile State state = State.WAITING;
     private boolean resourcesReady;
-    private String failureCode = "NONE";
+    private volatile String failureCode = "NONE";
 
-    public synchronized State state() { return state; }
-    public synchronized String failureCode() { return failureCode; }
+    public State state() { return state; }
+    public String failureCode() { return failureCode; }
 
     public synchronized void resourcesLoading() {
         resourcesReady = false;

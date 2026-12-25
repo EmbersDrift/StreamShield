@@ -1,17 +1,21 @@
 # Changelog
 
-## Unreleased
+## v1.1.5
+
+### Removed
+
+- Removed private OBS hitbox overlay (`Hide hitboxes from OBS`) along with its world-pass mixins, capture target, and diagnostic entries; stale `live_hider:hitboxes` keys in existing configs are cleaned automatically on load.
+
+### Performance
+
+- Added zero-allocation Aho-Corasick DFA literal pre-filtering (`LiteralFastFilter`) ahead of redaction and player-name regexes, eliminating O(N × M) regex backtracking on non-matching text.
+- Added generation-invalidated caches for scoreboard components (256 entries), sign display text (preserving vanilla `SignText.renderMessages` layout caching), and book-view lines; made `SafeText.rewriteNode` copy-on-write.
+- Eliminated per-frame monitor locks and allocations in `ScoreboardSamples`, `ScoreboardDiagnostics`, `OverlayLifecycle`, `OverlayHook`, `NameAnonymizer`, `RandomSkinManager` (including caching local custom skin file lookup off the render thread), and `OverlayRenderer`.
+- Skip OpenGL overlay composite passes completely when the overlay framebuffer holds no visible pixels, and cache `OverlayScreenTextureView` across frames.
 
 ### Fixed
 
-- Backport the verified 26.2 cached-HUD fixes to Minecraft 1.21.11 Fabric and NeoForge. Requests for an unused drawing context, such as a closed F3 overlay, no longer count as empty HUD updates that erase other cached elements.
-- Keep completed private HUD images across TAB/F3 toggles until their replacement is ready. Brief empty extractions receive a 50 ms grace period; sustained empty updates clear once, avoiding redundant empty GUI draws.
-- Preserve cached HUD textures when fullscreen/focus notifications report unchanged framebuffer dimensions and GUI scale. Actual resolution/scale, screen/world, F1 and configuration-shield changes still invalidate stale pixels.
-
-### Validation
-
-- Shared regression tests cover alternating empty/cached frames, panel toggles when extraction stops, and immediate invalidation on screen/world changes. Real Lunar and OBS Game Capture checks on 1.21.11 remain manual acceptance items.
-- Java 21 offline builds passed for Fabric and NeoForge, with 114 tests per loader and no failures, errors or skips. The artifact version remains 1.1.4.1; this backport has not been published as a new release.
+- Backport all cached-HUD, 0x0 minimize/fullscreen self-heal, fail-open grace window, 120 Hz steady redraw throttle, and swap-present watchdog fixes to Minecraft 1.21.11 Fabric and NeoForge.
 
 ## v1.1.4.1
 

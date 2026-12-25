@@ -19,6 +19,9 @@ final class NameReplacementTable {
     private final Pattern allNames;
     private final Pattern selfName;
     private final Pattern otherNames;
+    private final LiteralFastFilter allFilter;
+    private final LiteralFastFilter selfFilter;
+    private final LiteralFastFilter otherFilter;
     private final String ownName;
 
     NameReplacementTable(Map<String, String> replacements, String ownName) {
@@ -33,10 +36,13 @@ final class NameReplacementTable {
         ArrayList<String> names = new ArrayList<>(normalized.keySet());
         names.sort(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()));
         this.allNames = names.isEmpty() ? null : compileNames(names.stream().map(Pattern::quote).toList());
-        this.selfName = this.ownName != null && normalized.containsKey(this.ownName)
-            ? compileNames(java.util.List.of(Pattern.quote(this.ownName))) : null;
+        this.allFilter = names.isEmpty() ? LiteralFastFilter.EMPTY : LiteralFastFilter.compile(names, false);
+        boolean hasSelf = this.ownName != null && normalized.containsKey(this.ownName);
+        this.selfName = hasSelf ? compileNames(java.util.List.of(Pattern.quote(this.ownName))) : null;
+        this.selfFilter = hasSelf ? LiteralFastFilter.compile(java.util.List.of(this.ownName), false) : LiteralFastFilter.EMPTY;
         var others = names.stream().filter(name -> !name.equals(this.ownName)).toList();
         this.otherNames = others.isEmpty() ? null : compileNames(others.stream().map(Pattern::quote).toList());
+        this.otherFilter = others.isEmpty() ? LiteralFastFilter.EMPTY : LiteralFastFilter.compile(others, false);
     }
 
     private static Pattern compileNames(java.util.List<String> quotedNames) {
@@ -50,10 +56,17 @@ final class NameReplacementTable {
         return includeSelf ? selfName : null;
     }
 
+    LiteralFastFilter activeFilter(boolean includeOtherPlayers, boolean includeSelf) {
+        if (includeOtherPlayers) return includeSelf ? allFilter : otherFilter;
+        return includeSelf ? selfFilter : LiteralFastFilter.EMPTY;
+    }
+
     Component replaceComponent(Component source, boolean includeOtherPlayers, boolean includeSelf) {
         Pattern pattern = activePattern(includeOtherPlayers, includeSelf);
         if (source == null || pattern == null) return source;
-        return new StyledScoreboardText(source).replace(pattern, match ->
+        StyledScoreboardText styled = new StyledScoreboardText(source);
+        if (!activeFilter(includeOtherPlayers, includeSelf).mightMatch(styled.plainView())) return source;
+        return styled.replace(pattern, match ->
             match.group(1) + replacements.get(match.group(2).toLowerCase(Locale.ROOT)));
     }
 
@@ -63,7 +76,10 @@ final class NameReplacementTable {
 
     String replace(String text, boolean includeOtherPlayers, boolean includeSelf) {
         Pattern pattern = activePattern(includeOtherPlayers, includeSelf);
-        if (text == null || pattern == null) {
+        if (text == null || text.isEmpty() || pattern == null) {
+            return text;
+        }
+        if (!activeFilter(includeOtherPlayers, includeSelf).mightMatch(text)) {
             return text;
         }
         return pattern.matcher(text).replaceAll(match -> {

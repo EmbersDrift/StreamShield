@@ -29,11 +29,21 @@ public final class Redactor {
     private static final Set<String> staticWords = new HashSet<>();
     private static final Set<String> runtimeWords = new HashSet<>();
     private static Pattern combinedPattern;
+    private static LiteralFastFilter combinedFilter = LiteralFastFilter.EMPTY;
     private static ScoreboardRuleChain scoreboardRules = new ScoreboardRuleChain(List.of());
     private static String replacement = "***";
+    private static String quotedReplacement = "***";
     private static boolean patternDirty = true;
+    private static volatile long redactorGeneration = 1L;
+    private static final int SCOREBOARD_CACHE_LIMIT = 256;
+    private static final java.util.HashMap<net.minecraft.network.chat.Component, net.minecraft.network.chat.Component> scoreboardCache = new java.util.HashMap<>(64);
+    private static long scoreboardCacheStamp = Long.MIN_VALUE;
 
     private Redactor() {
+    }
+
+    public static long cacheGeneration() {
+        return redactorGeneration ^ (NameAnonymizer.cacheGeneration() * 31L);
     }
 
     /** Load one bundled word list into the static word set. */
@@ -83,6 +93,8 @@ public final class Redactor {
         }
         compileScoreboardRules(config);
         patternDirty = true;
+        redactorGeneration++;
+        scoreboardCache.clear();
     }
 
     /** Compile literal scoreboard rules when configuration changes, never while rendering HUD text. */
@@ -92,14 +104,21 @@ public final class Redactor {
 
     public static void addRuntimeWord(String word) {
         if (word != null && !word.isEmpty()) {
-            runtimeWords.add(word);
-            patternDirty = true;
+            if (runtimeWords.add(word)) {
+                patternDirty = true;
+                redactorGeneration++;
+                scoreboardCache.clear();
+            }
         }
     }
 
     public static void clearRuntimeWords() {
-        runtimeWords.clear();
-        patternDirty = true;
+        if (!runtimeWords.isEmpty()) {
+            runtimeWords.clear();
+            patternDirty = true;
+            redactorGeneration++;
+            scoreboardCache.clear();
+        }
     }
 
     /** On join, capture the current server's IP and name into the runtime word list. */
@@ -132,7 +151,9 @@ public final class Redactor {
             all.addAll(staticWords);
             all.addAll(runtimeWords);
             combinedPattern = compileMarkedWords(all);
+            combinedFilter = combinedPattern == null ? LiteralFastFilter.EMPTY : LiteralFastFilter.compile(all, true);
             replacement = config != null && config.redactReplacement != null ? config.redactReplacement : "***";
+            quotedReplacement = Matcher.quoteReplacement(replacement);
             patternDirty = false;
         }
         return combinedPattern;
@@ -161,14 +182,14 @@ public final class Redactor {
 
     /** Replace every configured/ preset/ file/ runtime word in a plain string with the placeholder. */
     public static String applyToText(String text) {
-        if (text == null || !isActive()) {
+        if (text == null || text.isEmpty() || !isActive()) {
             return text;
         }
         Pattern pattern = combinedPattern();
-        if (pattern == null) {
+        if (pattern == null || !combinedFilter.mightMatch(text)) {
             return text;
         }
-        String result = pattern.matcher(text).replaceAll(Matcher.quoteReplacement(replacement));
+        String result = pattern.matcher(text).replaceAll(quotedReplacement);
         LiveHiderConfig config = LiveHiderConfig.get();
         if (config != null && config.debugLog && !result.equals(text)) {
             LiveHider.LOGGER.info("[LiveHider][redact] Rewrote rendered text (content omitted)");
@@ -180,20 +201,42 @@ public final class Redactor {
     public static net.minecraft.network.chat.Component applyScoreboardToComponent(net.minecraft.network.chat.Component original) {
         LiveHiderConfig config = LiveHiderConfig.get();
         if (original == null || config == null) return original;
+        boolean sbEnabled = config.scoreboardEnabled;
+        boolean rdEnabled = config.redactEnabled;
+        boolean anNames = config.anonymizeNames;
+        boolean anSelf = config.anonymizeSelfName;
+        if (!sbEnabled && !rdEnabled && !anNames && !anSelf) return original;
+        long stamp = (cacheGeneration() << 4)
+            | (sbEnabled ? 1L : 0L) | (rdEnabled ? 2L : 0L)
+            | (anNames ? 4L : 0L) | (anSelf ? 8L : 0L);
+        if (stamp != scoreboardCacheStamp) {
+            scoreboardCache.clear();
+            scoreboardCacheStamp = stamp;
+        } else {
+            var cached = scoreboardCache.get(original);
+            if (cached != null) return cached;
+        }
         // Rules must leave original player-name spans intact. Apply names last so a
         // custom rule cannot consume a real name or rewrite a generated alias.
         Pattern protectedNames = NameAnonymizer.scoreboardProtectedNames();
-        var result = config.scoreboardEnabled ? scoreboardRules.applyComponent(original, protectedNames) : original;
-        if (config.redactEnabled) {
+        var result = sbEnabled ? scoreboardRules.applyComponent(original, protectedNames) : original;
+        if (rdEnabled) {
             Pattern pattern = combinedPattern();
             if (pattern != null) {
-                result = new StyledScoreboardText(result).replace(pattern, replacement, null, protectedNames);
+                StyledScoreboardText styled = new StyledScoreboardText(result);
+                if (combinedFilter.mightMatch(styled.plainView())) {
+                    result = styled.replace(pattern, replacement, null, protectedNames);
+                }
             }
         }
         result = NameAnonymizer.applyScoreboardToComponent(result);
         if (config.debugLog && result != original) {
             LiveHider.LOGGER.info("[LiveHider][scoreboard] Rewrote rendered text (content omitted)");
         }
+        if (scoreboardCache.size() >= SCOREBOARD_CACHE_LIMIT) {
+            scoreboardCache.clear();
+        }
+        scoreboardCache.put(original, result);
         return result;
     }
 

@@ -54,8 +54,6 @@
   "live_hider.scoreboard.diagnostics.tooltip": "默认关闭。记录替换前文本、分段、颜色、字体及可复制的 unicodeMatchKey（可能含玩家名、IP）；不是原始网络包。最多32条样本且长度受限，截断样本不是完整行。保存设置重新采样。JSON内只复制匹配词的值，不含引号。排查后关闭，分享前检查隐私。 glyphMatchKey 可用于限定字体匹配，fontId 为字体标识。",
   "live_hider.anonymize_self_name.tooltip": "自己名字相关功能的主开关，包括聊天输入净化。关闭后保留真实名字，不分配随机别名。",
   "live_hider.anonymize_self_name": "自己名字匿名",
-  "live_hider.overlay.hitboxes": "从 OBS 隐藏碰撞箱",
-  "live_hider.overlay.hitboxes.tooltip": "F3+B 实体碰撞箱仅自己可见，不进入 OBS 游戏捕获；不会隐藏玩家或其手持物品。仅限 Windows，开播前请核对 OBS 预览。覆盖层不可用时，碰撞箱恢复正常显示。",
   "key.live_hider.open_config": "打开 StreamShield 配置",
   "live_hider.sign_filter": "过滤告示牌屏蔽词",
   "live_hider.sign_filter.tooltip": "对世界中所有原版告示牌的正反面应用屏蔽词规则。需要开启文本遮蔽；不修改编辑内容。",
