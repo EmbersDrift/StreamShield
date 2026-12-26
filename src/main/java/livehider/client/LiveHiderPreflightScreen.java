@@ -6,6 +6,7 @@ import livehider.component.IOverlayComponent;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
+import me.shedaniel.clothconfig2.impl.builders.SubCategoryBuilder;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -15,7 +16,7 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** Local readiness checks; this screen cannot inspect or certify the OBS capture pixels. */
+/** Local readiness checks organized into clean collapsible cards; cannot inspect OBS pixels. */
 public final class LiveHiderPreflightScreen {
     private static Screen activeScreen;
 
@@ -34,6 +35,14 @@ public final class LiveHiderPreflightScreen {
         return screen != null && screen == activeScreen;
     }
 
+    public static int statusAccentColor() {
+        return switch (LiveHiderDiagnostics.status()) {
+            case "READY" -> LiveStatusEntry.ACCENT_OK;
+            case "FAILED", "UNSUPPORTED", "UNKNOWN" -> LiveStatusEntry.ACCENT_ERROR;
+            default -> LiveStatusEntry.ACCENT_WARN;
+        };
+    }
+
     public static Component overlayStatusText() {
         String status = LiveHiderDiagnostics.status();
         ChatFormatting color = switch (status) {
@@ -45,44 +54,71 @@ public final class LiveHiderPreflightScreen {
             .copy().withStyle(color);
     }
 
+    public static Component compactStatusText() {
+        String backend = "VULKAN_WINDOW".equals(LiveHider.getOverlayBackend()) ? "Vulkan" : "OpenGL";
+        return overlayStatusText().copy()
+            .append(Component.literal("  [" + backend + "]").withStyle(ChatFormatting.AQUA));
+    }
+
     public static Screen create(Screen parent) {
         PrivacyShield.protectConfiguration();
-        ConfigBuilder builder = ConfigBuilder.create().setParentScreen(parent)
-            .setTitle(t("title")).setDoesConfirmSave(false);
+        ConfigBuilder builder = ConfigBuilder.create()
+            .setParentScreen(parent)
+            .setTitle(t("title"))
+            .setDoesConfirmSave(false)
+            .transparentBackground();
         ConfigEntryBuilder entries = builder.entryBuilder();
         ConfigCategory category = builder.getOrCreateCategory(t("title"));
-        category.addEntry(entries.startTextDescription(t("manual_check")).build());
-        category.addEntry(new LiveStatusEntry(t("capture_mode"), () ->
+
+        // ---- 1. Core status (expanded) ----
+        SubCategoryBuilder core = entries.startSubCategory(Component.translatable("live_hider.group.preflight_core"));
+        core.setExpanded(true);
+        core.add(new LiveStatusEntry(t("title"), LiveHiderPreflightScreen::compactStatusText,
+            LiveHiderPreflightScreen::statusAccentColor));
+        core.add(new LiveStatusEntry(t("capture_mode"), () ->
             t("VULKAN_WINDOW".equals(LiveHider.getOverlayBackend()) ? "capture_vulkan" : "capture_opengl")));
-        category.addEntry(new LiveStatusEntry(t("title"), LiveHiderPreflightScreen::overlayStatusText));
-        category.addEntry(new LiveStatusEntry(t("failure_code"),
-            () -> t("failure_code", LiveHiderDiagnostics.failureCode())));
-        category.addEntry(entries.startTextDescription(t("build",
-            LiveHiderDiagnostics.buildValue("version"), LiveHiderDiagnostics.buildValue("minecraft"),
-            LiveHiderDiagnostics.buildValue("loader"), LiveHiderDiagnostics.buildValue("commit"))).build());
-        category.addEntry(new LiveStatusEntry(t("fallback"),
+        core.add(new LiveStatusEntry(t("failure_code"),
+            () -> {
+                String code = LiveHiderDiagnostics.failureCode();
+                return t("failure_code", code).copy().withStyle(
+                    "NONE".equals(code) ? ChatFormatting.GREEN : ChatFormatting.RED);
+            },
+            () -> "NONE".equals(LiveHiderDiagnostics.failureCode())
+                ? LiveStatusEntry.ACCENT_OK : LiveStatusEntry.ACCENT_ERROR));
+        core.add(new ActionButtonEntry(t("retry"), Component.translatable("live_hider.action.retry"),
+            LiveHider::retryOverlayInitialization, () -> "FAILED".equals(LiveHiderDiagnostics.status())));
+        core.add(entries.startTextDescription(t("manual_check").copy().withStyle(ChatFormatting.GRAY)).build());
+        category.addEntry(core.build());
+
+        // ---- 2. Enabled protection overview (collapsed by default) ----
+        SubCategoryBuilder overview = entries.startSubCategory(Component.translatable("live_hider.group.preflight_overview"));
+        overview.setExpanded(false);
+        overview.add(new LiveStatusEntry(t("privacy"),
+            () -> t("privacy", toggle(LiveHiderConfig.get().anonymizeNames),
+                toggle(LiveHiderConfig.get().sanitizeChatInput), toggle(LiveHiderConfig.get().redactEnabled))));
+        overview.add(new LiveStatusEntry(t("screens"),
+            () -> t("screens", toggle(LiveHiderConfig.get().hideAllScreens))));
+        overview.add(new LiveStatusEntry(t("fallback"),
             () -> t("fallback", toggle(LiveHiderConfig.get().hideHudWhenOverlayUnavailable))));
-        category.addEntry(entries.startTextDescription(t("fallback_hint")).build());
-        category.addEntry(new ActionButtonEntry(t("retry"), t("retry"), LiveHider::retryOverlayInitialization,
-            () -> "FAILED".equals(LiveHiderDiagnostics.status())));
-        category.addEntry(entries.startTextDescription(t("components_hint")).build());
         for (LiveHiderDiagnostics.HudComponent hud : LiveHiderDiagnostics.HudComponent.values()) {
             Component label = Component.translatable("live_hider.overlay." + hud.key());
-            category.addEntry(new LiveStatusEntry(label, () -> {
+            overview.add(new LiveStatusEntry(label, () -> {
                 IOverlayComponent component = hud.component();
                 return t("component", label, toggle(component.isOverlayEnabled()),
                     component.canAutoHide() ? toggle(component.isAutoHideEnabled()) : t("not_applicable"));
             }));
         }
-        category.addEntry(new LiveStatusEntry(t("privacy"),
-            () -> t("privacy", toggle(LiveHiderConfig.get().anonymizeNames),
-                toggle(LiveHiderConfig.get().sanitizeChatInput), toggle(LiveHiderConfig.get().redactEnabled))));
-        category.addEntry(new LiveStatusEntry(t("screens"),
-            () -> t("screens", toggle(LiveHiderConfig.get().hideAllScreens))));
-        category.addEntry(entries.startTextDescription(t("preview_steps")).build());
-        category.addEntry(entries.startTextDescription(t("diagnostic_hint")).build());
+        category.addEntry(overview.build());
+
+        // ---- 3. Build info & safe diagnostic export (collapsed by default) ----
+        SubCategoryBuilder diag = entries.startSubCategory(Component.translatable("live_hider.group.preflight_diag"));
+        diag.setExpanded(false);
+        diag.add(new LiveStatusEntry(t("title"), () -> t("build",
+            LiveHiderDiagnostics.buildValue("version"), LiveHiderDiagnostics.buildValue("minecraft"),
+            LiveHiderDiagnostics.buildValue("loader"), LiveHiderDiagnostics.buildValue("commit"))));
+        diag.add(entries.startTextDescription(t("diagnostic_hint").copy().withStyle(ChatFormatting.GRAY)).build());
         AtomicReference<Component> result = new AtomicReference<>(Component.empty());
-        category.addEntry(new ActionButtonEntry(t("copy"), t("copy"), () -> {
+        diag.add(new ActionButtonEntry(t("copy"), Component.translatable("live_hider.action.copy"), () -> {
             try {
                 Minecraft.getInstance().keyboardHandler.setClipboard(LiveHiderDiagnostics.report());
                 result.set(t("copied"));
@@ -90,14 +126,16 @@ public final class LiveHiderPreflightScreen {
                 result.set(t("copy_failed"));
             }
         }));
-        category.addEntry(new ActionButtonEntry(t("export"), t("export"), () -> {
+        diag.add(new ActionButtonEntry(t("export"), Component.translatable("live_hider.action.export"), () -> {
             try {
                 result.set(t("exported", LiveHiderDiagnostics.export()));
             } catch (IOException | RuntimeException ignored) {
                 result.set(t("export_failed"));
             }
         }));
-        category.addEntry(new LiveStatusEntry(t("diagnostic_result"), result::get));
+        diag.add(new LiveStatusEntry(t("diagnostic_result"), result::get));
+        category.addEntry(diag.build());
+
         activeScreen = builder.build();
         return activeScreen;
     }
