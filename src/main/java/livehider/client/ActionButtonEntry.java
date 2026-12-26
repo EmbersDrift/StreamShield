@@ -1,6 +1,7 @@
 package livehider.client;
 
 import me.shedaniel.clothconfig2.api.AbstractConfigListEntry;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
@@ -10,10 +11,8 @@ import java.util.Optional;
 import java.util.function.BooleanSupplier;
 
 /**
- * A Cloth Config list entry that renders a vanilla {@link Button}; clicking it invokes
- * {@code onClick}. Used for the scoreboard "add rule" and per-rule "delete" actions. The button is
- * returned from {@link #children()} so the container forwards mouse/keyboard to it, and it is drawn in
- * {@link #extractRenderState(GuiGraphicsExtractor, int, int, int, int, int, int, int, boolean, float)}.
+ * A Cloth Config list entry styled to match vanilla two-column option rows:
+ * label on the left, crisp vanilla {@link Button} aligned on the right.
  */
 public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
     private final Component buttonText;
@@ -60,19 +59,23 @@ public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
         return null;
     }
 
-    @Override
-    public List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children() {
-        int w = Math.min(160, Math.max(80, lastWidth - 10));
-        int x = lastLeft + (lastWidth - w) / 2;
-        int y = lastTop + (lastItemHeight - 20) / 2;
+    private void syncButton(int left, int top, int width, int itemHeight) {
+        int btnW = Math.min(150, Math.max(90, width / 2 - 6));
+        int x = left + width - btnW;
+        int y = top + (itemHeight - 20) / 2;
         if (button == null) {
-            button = Button.builder(buttonText, b -> onClick.run()).bounds(x, y, w, 20).build();
+            button = Button.builder(buttonText, b -> onClick.run()).bounds(x, y, btnW, 20).build();
         } else {
             button.setX(x);
             button.setY(y);
-            button.setWidth(w);
+            button.setWidth(btnW);
         }
         button.active = enabled.getAsBoolean();
+    }
+
+    @Override
+    public List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children() {
+        syncButton(lastLeft, lastTop, Math.max(180, lastWidth), Math.max(24, lastItemHeight));
         return java.util.Collections.singletonList(button);
     }
 
@@ -90,17 +93,17 @@ public class ActionButtonEntry extends AbstractConfigListEntry<Void> {
         lastTop = top;
         lastWidth = width;
         lastItemHeight = itemHeight;
-        int w = Math.min(160, Math.max(80, width - 10));
-        int x = left + (width - w) / 2;
-        int y = top + (itemHeight - 20) / 2;
-        if (button == null) {
-            button = Button.builder(buttonText, b -> onClick.run()).bounds(x, y, w, 20).build();
-        } else {
-            button.setX(x);
-            button.setY(y);
-            button.setWidth(w);
+        syncButton(left, top, width, itemHeight);
+
+        var font = Minecraft.getInstance().font;
+        int labelMaxW = Math.max(40, button.getX() - left - 8);
+        int labelColor = button.active ? 0xFFFFFFFF : 0xFFA0A0A0;
+        graphics.enableScissor(left, top, left + labelMaxW, top + itemHeight);
+        try {
+            graphics.text(font, getFieldName(), left, top + (itemHeight - 8) / 2, labelColor);
+        } finally {
+            graphics.disableScissor();
         }
-        button.active = enabled.getAsBoolean();
         button.extractRenderState(graphics, mouseX, mouseY, partialTicks);
     }
 
