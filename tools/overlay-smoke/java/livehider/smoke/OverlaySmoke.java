@@ -6,6 +6,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
+import dev.architectury.platform.Platform;
 import livehider.LiveHider;
 import livehider.LiveHiderConfig;
 import livehider.ScoreboardRule;
@@ -16,9 +17,6 @@ import livehider.overlay.platform.CaptureExcludedWindow;
 import livehider.text.NameAnonymizer;
 import livehider.text.Redactor;
 import livehider.text.SafeText;
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -35,9 +33,9 @@ import java.nio.file.Path;
 import java.util.UUID;
 
 /** Synthetic-only runtime probe: real render targets, chat history, shield transitions, and OpenGL + Vulkan overlays. */
-public final class OverlaySmoke implements ClientModInitializer {
+public final class OverlaySmoke {
     private final JsonObject result = new JsonObject();
-    private final Path directory = FabricLoader.getInstance().getGameDir();
+    private final Path directory = Platform.getGameFolder();
     private int phase, ticks;
     private boolean localGl, screenshotPending, reloadStarted, reloadFinished;
     private long started = System.nanoTime();
@@ -50,16 +48,20 @@ public final class OverlaySmoke implements ClientModInitializer {
         if (active != null) active.checkStablePrivateFrame();
     }
 
-    @Override public void onInitializeClient() {
-        if (!Boolean.getBoolean("streamshield.smoke")) return;
-        active = this;
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            try { tick(mc); }
-            catch (Throwable error) {
-                result.addProperty("failure", error.toString());
-                finish(mc);
-            }
-        });
+    public static boolean activate() {
+        if (!Boolean.getBoolean("streamshield.smoke")) return false;
+        active = new OverlaySmoke();
+        return true;
+    }
+
+    public static void onClientTick(Minecraft mc) {
+        OverlaySmoke smoke = active;
+        if (smoke == null) return;
+        try { smoke.tick(mc); }
+        catch (Throwable error) {
+            smoke.result.addProperty("failure", error.toString());
+            smoke.finish(mc);
+        }
     }
 
     private void tick(Minecraft mc) throws Exception {
@@ -191,6 +193,8 @@ public final class OverlaySmoke implements ClientModInitializer {
             SDLVideo.SDL_RestoreWindow(mc.getWindow().handle());
             focusProbe(mc);
             phase = 6; ticks = 0;
+        } else if (phase == 6 && ticks == 5) {
+            focusProbe(mc);
         } else if (phase == 6 && ticks >= 20) {
             Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
             result.addProperty("restoredOwnerForeground", ((CaptureExcludedWindow) nativeWindow).canDisplay());
@@ -407,6 +411,7 @@ public final class OverlaySmoke implements ClientModInitializer {
             if (CaptureExcludedWindow.User32.INSTANCE.IsIconic(hwnd)) {
                 CaptureExcludedWindow.User32.INSTANCE.ShowWindow(hwnd, 9); // SW_RESTORE
             }
+            user.SwitchToThisWindow(hwnd, true);
             user.SetForegroundWindow(hwnd);
             user.BringWindowToTop(hwnd);
         } finally { if (attached) user.AttachThreadInput(own, foreground, false); }
@@ -419,6 +424,7 @@ public final class OverlaySmoke implements ClientModInitializer {
         boolean AttachThreadInput(int first, int second, boolean attach);
         boolean SetForegroundWindow(com.sun.jna.Pointer window);
         boolean BringWindowToTop(com.sun.jna.Pointer window);
+        void SwitchToThisWindow(com.sun.jna.Pointer window, boolean fAltTab);
         com.sun.jna.Pointer SendMessageW(com.sun.jna.Pointer window, int msg, com.sun.jna.Pointer wParam, com.sun.jna.Pointer lParam);
     }
     public interface ThreadId extends com.sun.jna.win32.StdCallLibrary {

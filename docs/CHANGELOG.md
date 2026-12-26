@@ -19,7 +19,7 @@
 
 ### Added
 
-- Minecraft 26.4 Fabric support (SDL3 windowing + RenderPearl OpenGL & Vulkan, `GuiPipeline`, `RenderPassLayouts`, `TextureResources` / `ExternalTextureProvider`) preserving all privacy, anonymization, redaction, scoreboard, sign, skin, hitbox, and configuration-shield features.
+- Minecraft 26.4 Fabric & NeoForge (`26.4.0.34-beta`) support (SDL3 windowing + RenderPearl OpenGL & Vulkan, `GuiPipeline`, `RenderPassLayouts`, `TextureResources` / `ExternalTextureProvider`) preserving all privacy, anonymization, redaction, scoreboard, sign, skin, and configuration-shield features.
 - Native Minecraft 26.2 / 26.3 / 26.4 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window (`WDA_EXCLUDEFROMCAPTURE`). Private GPU targets are composed and read back asynchronously using fenced readback tasks, with one in-flight readback and a 60 Hz update cap.
 - Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
 - Separate production-jar smoke fixtures covering chat rebuilding, name priority, private render targets, dual-layer Vulkan compositing, configuration shielding, UI screens, and F3+T resource-reload recovery. Test mods are excluded from the distributed jar.
