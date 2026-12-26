@@ -1,0 +1,20 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+
+[[mixins]]
+config="streamshield-smoke.mixins.json"
+
+[[mods]]
+modId="streamshield_overlay_smoke"
+version="1.0.0"
+displayName="StreamShield Overlay Smoke"
+description='''Isolated synthetic smoke test fixture.'''
+displayTest="IGNORE_SERVER_VERSION"
+
+[[dependencies.streamshield_overlay_smoke]]
+modId="live_hider"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="CLIENT"
