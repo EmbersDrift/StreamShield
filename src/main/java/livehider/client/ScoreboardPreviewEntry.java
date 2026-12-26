@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-/** Fixed-size clipped preview: resource packs may define enormous or negative-advance glyphs. */
+/** Fixed-size clipped preview inside a vanilla slot-styled frame: resource packs may define huge glyphs. */
 final class ScoreboardPreviewEntry extends AbstractConfigListEntry<Void> {
     private final Supplier<String> key;
     private String lastKey;
@@ -30,12 +30,22 @@ final class ScoreboardPreviewEntry extends AbstractConfigListEntry<Void> {
             preview = ScoreboardKeyPreview.create(value);
         }
         var font = Minecraft.getInstance().font;
-        graphics.enableScissor(left, top, left + Math.max(0, width), top + getItemHeight());
+        int right = left + Math.max(0, width);
+        graphics.enableScissor(left, top, right, top + getItemHeight());
         try {
-            graphics.drawString(font, getFieldName(), left + 4, top + 3, 0xffaaaaaa);
-            graphics.enableScissor(left + 4, top + 16, left + Math.max(4, width - 4), top + 68);
+            graphics.drawString(font, getFieldName(), left + 2, top + 3, 0xFFAAAAAA);
+            int boxLeft = left + 2;
+            int boxTop = top + 16;
+            int boxRight = Math.max(boxLeft + 4, right - 2);
+            int boxBottom = top + 68;
+            graphics.fill(boxLeft, boxTop, boxRight, boxBottom, 0x77000000);
+            graphics.fill(boxLeft, boxTop, boxRight, boxTop + 1, 0xFF555555);
+            graphics.fill(boxLeft, boxBottom - 1, boxRight, boxBottom, 0xFF555555);
+            graphics.fill(boxLeft, boxTop, boxLeft + 1, boxBottom, 0xFF555555);
+            graphics.fill(boxRight - 1, boxTop, boxRight, boxBottom, 0xFF555555);
+            graphics.enableScissor(boxLeft + 2, boxTop + 2, boxRight - 2, boxBottom - 2);
             try {
-                graphics.drawString(font, preview, left + 8, top + 36, 0xffffffff);
+                graphics.drawString(font, preview, boxLeft + 6, top + 37, 0xFFFFFFFF);
             } finally {
                 graphics.disableScissor();
             }
