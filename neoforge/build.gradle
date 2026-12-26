@@ -1,5 +1,5 @@
 plugins {
-    id 'net.neoforged.moddev' version '2.0.146'
+    id 'net.neoforged.moddev' version '2.0.151'
 }
 
 version = project.mod_version
@@ -29,18 +29,59 @@ sourceSets {
     // ModDev attaches Minecraft libraries to main; shared unit tests need the same classes.
     test.compileClasspath += main.compileClasspath
     test.runtimeClasspath += main.runtimeClasspath
+
+    overlaySmoke {
+        java {
+            srcDir '../tools/overlay-smoke/java'
+            exclude 'livehider/smoke/OverlaySmokeFabric.java'
+            srcDir 'tools/overlay-smoke/java'
+        }
+        resources {
+            srcDir '../tools/overlay-smoke/resources'
+            exclude 'fabric.mod.json'
+            srcDir 'tools/overlay-smoke/resources'
+        }
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
 }
 
 neoForge {
     version = project.neoforge_version
-    runs {
-        client {
-            client()
-        }
-    }
     mods {
         live_hider {
             sourceSet sourceSets.main
+        }
+        streamshield_overlay_smoke {
+            sourceSet sourceSets.overlaySmoke
+        }
+    }
+    runs {
+        client {
+            client()
+            loadedMods = [mods.live_hider]
+        }
+        overlaySmoke {
+            client()
+            loadedMods = [mods.live_hider, mods.streamshield_overlay_smoke]
+            def backend = providers.gradleProperty('smokeBackend').getOrElse('opengl')
+            def label = providers.gradleProperty('smokeLabel').getOrElse(backend)
+            gameDirectory = layout.buildDirectory.dir("overlay-smoke-${label}")
+            jvmArguments.addAll(
+                '-Xmx2G',
+                '-Dstreamshield.smoke=true',
+                '-Dstreamshield.smoke.benchmark=' + providers.gradleProperty('smokeBenchmark').getOrElse('false'),
+                '-Dstreamshield.smoke.width=' + providers.gradleProperty('smokeWidth').getOrElse('854'),
+                '-Dstreamshield.smoke.height=' + providers.gradleProperty('smokeHeight').getOrElse('480'),
+                '-Dstreamshield.smoke.fullscreen=' + providers.gradleProperty('smokeFullscreen').getOrElse('false'),
+                '-Dstreamshield.smoke.hold=' + providers.gradleProperty('smokeHold').getOrElse('false')
+            )
+            programArguments.addAll(
+                '--username', 'StreamShieldTest', '--accessToken', '0',
+                '--width', providers.gradleProperty('smokeWidth').getOrElse('854'),
+                '--height', providers.gradleProperty('smokeHeight').getOrElse('480'),
+                '--graphicsBackend', backend
+            )
         }
     }
 }

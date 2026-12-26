@@ -19,6 +19,7 @@
 
 ### Added
 
+- Minecraft 26.2 NeoForge support (`26.2.0.95`, Fabric + NeoForge parity) with full OpenGL & Vulkan private-window overlay, HUD layer redirection, Cloth Config integration, and live OpenGL/Vulkan smoke verification.
 - Native Minecraft 26.2 / 26.3 / 26.4 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window (`WDA_EXCLUDEFROMCAPTURE`). Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
 - Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
 - Separate production-jar smoke fixtures covering chat rebuilding, name priority, private render targets, dual-layer Vulkan compositing, configuration shielding, UI screens, and F3+T resource-reload recovery. Test mods are excluded from the distributed jar.

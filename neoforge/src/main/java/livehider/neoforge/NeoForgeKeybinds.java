@@ -44,7 +44,7 @@ public final class NeoForgeKeybinds {
             while (EMERGENCY_KEY.consumeClick()) livehider.client.PrivacyShield.toggleEmergency();
             Minecraft client = Minecraft.getInstance();
             while (CONFIG_KEY.consumeClick()) {
-                if (client.screen == null) client.setScreen(LiveHiderConfigScreen.create(null));
+                if (client.gui.screen() == null) client.gui.setScreen(LiveHiderConfigScreen.create(null));
             }
             NeoForgeConfigWatcher.tick();
         }

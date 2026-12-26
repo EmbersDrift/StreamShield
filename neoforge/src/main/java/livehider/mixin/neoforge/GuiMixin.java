@@ -4,7 +4,7 @@ import livehider.LiveHider;
 import livehider.component.AllDefaultOverlayComponents;
 import livehider.text.ItemNameNormalizer;
 import net.minecraft.client.DeltaTracker;
-import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 
-/** Routes every NeoForge 26.1 GUI layer belonging to the main HUD to the overlay. */
-@Mixin(Gui.class)
+/** Routes every NeoForge 26.2 HUD layer belonging to the main HUD to the overlay. */
+@Mixin(Hud.class)
 public class GuiMixin {
     @WrapOperation(method = "extractSelectedItemName(Lnet/minecraft/client/gui/GuiGraphicsExtractor;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;getHoverName()Lnet/minecraft/network/chat/Component;"))
     private Component normalizeSelectedItemName(ItemStack stack, Operation<Component> original) {
