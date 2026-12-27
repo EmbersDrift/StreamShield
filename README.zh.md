@@ -1,162 +1,107 @@
-<div align="center">
-
-<img src="Icon.png" alt="StreamShield Icon" width="128" />
-
 # StreamShield
 
-**面向 Minecraft 直播安全的纯客户端隐私保护与 OBS 遮罩模组**
+[English](README.md) | [简体中文](README.zh.md)
 
-**[English](README.md) | [简体中文](README.zh.md)**
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4-brightgreen.svg)](https://github.com/EmbersDrift/StreamShield/releases)
+[![Loaders](https://img.shields.io/badge/Loaders-Fabric%20%7C%20NeoForge-orange.svg)](https://github.com/EmbersDrift/StreamShield/releases)
 
-[![Version](https://img.shields.io/badge/version-1.1.5-2ea44f?style=flat-square)](docs/CHANGELOG.md)
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1.2-3b82f6?style=flat-square)](https://github.com/EmbersDrift/StreamShield/releases)
-[![Loaders](https://img.shields.io/badge/Loader-Fabric%20%7C%20NeoForge-f59e0b?style=flat-square)](#运行要求与兼容性)
-[![License](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
-[![Build](https://github.com/EmbersDrift/StreamShield/actions/workflows/build.yml/badge.svg)](https://github.com/EmbersDrift/StreamShield/actions/workflows/build.yml)
+**StreamShield**（模组 ID：`live_hider`）是一款面向主播与视频创作者的 Minecraft 纯客户端隐私保护模组。它结合了 Windows **OBS 不可见防录屏叠加层**（同时支持 **OpenGL** 与 **原生 Vulkan**）以及高性能的**文本、计分板与皮肤脱敏管线**——让你自己看得清清楚楚，同时直播画面干净无泄露。
 
-</div>
+> **新手友好（默认全关）：** 新安装时，**所有隐私开关与遮罩默认均为关闭（`false`）**，不会一进游戏就黑屏或找不到界面。进入游戏后按 **`F8`** 即可按需开启。
 
 ---
 
-**StreamShield**（模组 ID：`live_hider`）是一款**纯客户端** Minecraft 模组，旨在防止直播或录屏过程中意外泄露敏感信息。它由两层互补能力组成：
+## 支持版本与图形后端
 
-1. **客户端显示内容重写** — 仅在本地匿名化玩家名、重写计分板、遮蔽敏感词与服务器地址、归一化改名物品、过滤告示牌/书本/容器文本并遮蔽皮肤，不修改任何服务端数据。
-2. **OBS 独立遮罩与捕获防护（Windows）** — 将指定 HUD 元素与私密配置界面重定向到独立遮罩层，做到**主播本地正常可见，OBS 游戏捕获画面不可见**。
+全部 5 个活跃分支均已提供 **Fabric** 与 **NeoForge** 双端支持：
 
-> [!NOTE]
-> 从 **v1.1.5** 开始，全新安装时所有隐私与遮罩开关**默认关闭**，避免未配置前意外改变界面。游戏内按 **`F8`**（或通过 **Mod Menu**）打开配置页按需启用，开播前建议先使用内置的**播前检查**确认 OBS 预览效果。
+| Minecraft 版本 | 分支 | Java 要求 | 支持加载器 | OBS 防录屏叠加层后端（Windows） |
+| :--- | :--- | :--- | :--- | :--- |
+| **1.21.11** | `main` | Java 21+ | Fabric、NeoForge | OpenGL |
+| **26.1.2** | `mc/26.1` | Java 25+ | Fabric、NeoForge | OpenGL |
+| **26.2** | `mc/26.2` | Java 25+ | Fabric、NeoForge | OpenGL + **原生 Vulkan** |
+| **26.3** | `mc/26.3` | Java 25+ | Fabric、NeoForge | OpenGL + **原生 Vulkan** |
+| **26.4** | `mc/26.4` | Java 25+ | Fabric、NeoForge | OpenGL + **原生 Vulkan** |
+
+> **跨平台说明：** OBS 防录屏叠加层依赖 Windows 原生防捕获接口，仅在 **Windows** 上生效；所有文本、聊天、计分板、告示牌、书本、物品与皮肤脱敏功能在 **Windows、macOS 和 Linux** 上均可正常使用。
 
 ---
 
-## 实机画面对比
+## OpenGL 与原生 Vulkan 双后端架构
 
-### 1. OBS 遮罩 — 主播视角 vs. OBS 捕获画面
+StreamShield 会自动识别当前游戏使用的图形后端，并启用对应的防录屏叠加管线：
 
-将计分板、主 HUD（血条/饥饿值/经验条/快捷栏）、字幕、聊天、TAB、标题、药水效果、F3 调试信息等敏感 HUD 留在主播本地视野中，同时从 OBS 游戏捕获画面中彻底剔除。
+### 1. OpenGL 后端（`1.21.11` – `26.4`）
+- 将选定的 HUD（F3 调试信息、聊天记录、聊天输入栏、Tab 玩家列表、计分板等）重定向到独立离屏帧缓冲，并在 OBS 游戏捕获截取 `wglSwapBuffers` 之后再合成显示给主播。
+- 内置空帧零 GL 调用跳过、`glScissor` 局部裁剪、`0×0` 最小化/全屏自愈以及换帧看门狗（防止 HUD 静默消失）。
+- **OBS 设置要点：** 请使用 **游戏捕获（Game Capture）**，并在属性中**取消勾选「采集第三方叠加层（Capture third-party overlays）」**。
 
-| 主播视角（原始 HUD） | OBS 捕获画面（开启遮罩） |
-| :---: | :---: |
-| ![原始 HUD](docs/default.jpg) | ![OBS 遮罩生效](docs/overlay.jpg) |
-| 主播端完整可见（右侧计分板、底部主 HUD/快捷栏、右下角字幕） | 已重定向的 HUD 组件在直播捕获画面中完全隐藏 |
-
-### 2. 计分板链式重写与服务器地址替换
-
-按顺序执行计分板替换规则，支持跨颜色/渐变分段文本与资源包自定义 Unicode 图标，不破坏其余统计信息与原有格式。
-
-| 处理前（原始计分板） | 处理后（重写计分板） |
-| :---: | :---: |
-| ![原始计分板](docs/default.jpg) | ![自定义计分板](docs/scoreboard.jpg) |
-| 显示原始标题 `HOPLITE ROYALE` 与底部地址 `ip: hoplite.gg` | 标题重写为 `UHC`，底部 IP 替换为 `ip:custom`，场内玩家名同步匿名化为 `[Player]#...` |
-
-### 3. 皮肤遮蔽与自身昵称隐藏
-
-支持隐藏自身头顶名称，并将玩家皮肤替换为史蒂夫、指定替代皮肤或随机皮肤池（支持 Mojang、LittleSkin、Ely.by、URL 模板及本地 PNG 皮肤目录）。
-
-| 原始皮肤（隐藏自身名称） | 皮肤遮蔽生效（Steve） |
-| :---: | :---: |
-| ![隐藏自身名称与原始皮肤](docs/name-hiding.jpg) | ![Steve 皮肤遮蔽](docs/skin-hiding.jpg) |
-| 本地保留原始皮肤，隐藏自身头顶 ID | 客户端强制替换为 Steve 皮肤（支持自己与他人独立配置） |
-
-### 4. 物品名归一化
-
-对服务器或铁砧改过名的物品仅在客户端按原生本地化名称显示，不改动服务端物品 NBT、铁砧输入或改名消耗。
-
-<div align="center">
-
-![物品名归一化](docs/item-normalize.jpg)
-
-*服务器自定义命名的罗盘在本地归一化显示为 `compass`，同时保留 Lore 提示与原始物品数据；背景中计分板重写与玩家名匿名化同步生效。*
-
-</div>
+### 2. 原生 Vulkan 后端（`26.2` – `26.4`，完全原创自研）
+- 基于 Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 创建独立分层透明顶层窗口——主播屏幕正常可见，OBS 游戏捕获/窗口捕获/显示器捕获均完全不可见。
+- 采用异步围栏 GPU 回读、64 位 SWAR 像素转换、`UpdateLayeredWindowIndirect` 局部脏矩形上传，并通过 `SetWindowSubclass` 实现窗口拖拽/缩放/最小化瞬间隐藏、松手后自动按新坐标恢复。
+- **使用注意：**
+  - 请在 **窗口化** 或 **无边框全屏** 模式下运行游戏，以确保独立叠加窗正常覆盖在游戏画面之上。
+  - **NeoForge（`26.2` – `26.4`）+ Vulkan：** 由于 NeoForge 默认的早期加载窗口使用 OpenGL 上下文，运行 Vulkan 时请在 `config/fml.toml` 中将 `earlyWindowControl` 设为 `false`。
 
 ---
 
 ## 核心功能
 
-- **玩家名匿名化**
-  - 为其他玩家分配局内稳定的匿名代号（默认 `[Player]#0000`），覆盖头顶名牌、TAB 列表、聊天栏与计分板。
-  - **自身**与**其他玩家**各自拥有独立总开关。
-  - 自身名称支持 `HIDE`（隐藏）、`CUSTOM`（自定义，支持 `§` 与 `&` 颜色格式代码及输入框实时预览，`&&` 表示字面量 `&`）、`RANDOM`（随机）模式。
-  - 可选**聊天输入框脱敏**：打字时隐藏已知玩家名但不改变实际发送内容，按住 **`Left Alt`** 可临时查看真实输入。
-- **内容遮蔽与多界面过滤**
-  - 关键词/正则匹配（配备零分配 Aho-Corasick 预过滤加速），支持自动抓取并遮蔽当前服务器名与 IP。
-  - 内置精简隐私预设与可选严格聊天过滤预设。
-  - 独立可选的客户端显示过滤：**告示牌文本**（脱敏或完全隐藏）、**物品提示（Tooltip）**、**容器标题**与**书本阅读界面**。
-- **计分板链式规则与规则助手**
-  - 支持可排序的链式 `匹配词 → 替换词` 规则，兼容渐变色拆分文本、`unicode:U+...` 码点序列及带字体限定的 `glyph:namespace:font|U+...` 规则（详见 [docs/SCOREBOARD_UNICODE.md](docs/SCOREBOARD_UNICODE.md)）。
-  - 内置计分板规则助手，提供实时字形预览与可选的重写前诊断采样。
-- **物品名本地化归一化**
-  - 通过物品原生翻译键与当前资源包解析显示名称，仅影响客户端渲染。
-- **皮肤遮蔽**
-  - 自己与他人均可独立选择 `ORIGINAL` / `STEVE` / `CUSTOM` / `RANDOM` 模式。
-  - 支持 `MOJANG`、`LITTLESKIN`、`ELYBY`、`URL_TEMPLATE` 与 `LOCAL_FOLDER` 多种皮肤来源。
-- **OBS 遮罩与捕获防护（Windows）**
-  - 支持将 10 类 HUD 组件（`debug_menu`、`chat`、`chat_bar`、`player_list`、`subtitles`、`scoreboards`、`actionbar`、`title_subtitle`、`effects`、`main_hud`）及指定界面从 OBS 游戏捕获中剥离。
-  - **配置界面捕获防护**：打开 StreamShield 配置页时自动启用锁定遮罩，确保私密设置停留在本地覆盖层，需显式确认后才恢复捕获。
-  - **紧急遮罩（`F9`）**：游戏内一键开启/切换紧急捕获防护。
-  - 针对缓存 HUD 帧（如部分第三方客户端）提供画面保持与防闪烁处理，支持 0×0 最小化自愈，且空遮罩帧自动跳过 OpenGL 合成以降低开销。
-- **服务器独立预设、导入导出与播前检查**
-  - 支持按服务器地址切换独立隐私预设、基于白名单的安全配置导入导出（导入前自动备份）以及内置播前自检页面。
+### 文本、计分板与皮肤脱敏
+- **玩家名匿名化：** 支持对自己和其他玩家的名称进行隐藏、自定义或随机别名替换，覆盖聊天、Tab 列表、头顶名牌与聊天输入框。
+- **敏感词、正则与服务器 IP 屏蔽：** 内置词库、严格词库与自定义正则/词表，支持自动抓取并遮蔽当前服务器地址。
+- **计分板链式规则与助手：** 支持多条有序规则、跨样式全量匹配、资源包字形（`unicode:` / `glyph:`）匹配与实时字形预览，内置一键**「从当前计分板抓取样本」**助手。
+- **世界与界面文字净化：** 可选开启物品名归一化、物品提示框过滤、容器标题过滤、告示牌过滤/全部留白以及书本阅读净化。
+- **多源皮肤替换：** 支持将自己或他人皮肤替换为史蒂夫、固定自定义皮肤，或从 **Mojang / LittleSkin / 自定义网址模板 / 本地文件夹** 随机池抽取。
+- **防窥护盾（`F9`）与多服务器方案：** 按 `F9` 一键触发防窥护盾保护私密界面，支持按服务器地址自动切换隐私方案及 JSON 导入/导出。
+
+### 全新 6 标签页原版风格配置界面（按 `F8` 打开）
+与 Minecraft 原版菜单视觉无缝统一，按任务清晰分区：
+1. **直播遮罩：** 顶部 1 行状态灯（显示 OpenGL/Vulkan 与就绪状态），常用 HUD 默认展开，更多 HUD 与进阶自动隐藏默认折叠。
+2. **文字与世界：** 整合屏蔽词与服务器 IP、物品与容器、告示牌与书本。
+3. **玩家与皮肤：** 按「自己」「其他玩家」「自定义皮肤来源与皮肤池」分组，全部枚举项中文化循环切换。
+4. **计分板规则：** 顶部直达计分板规则助手，折叠标题直接显示红绿状态与 `原词 → 替换词` 摘要，展开自带暗槽字形预览。
+5. **护盾与方案：** 集中管理 `F9` 防窥护盾与多服务器方案导入/导出。
+6. **检测与调试：** 收口开播前状态摘要、脱敏效果实时预览、安全诊断报告导出及开发者排障工具。
+
+### 无损极致性能
+- **文本热路径：** 零分配 Aho-Corasick DFA 预过滤器（`LiteralFastFilter`）、256 项版本戳计分板组件缓存、无锁采样环、写时复制 `SafeText`，以及本地皮肤路径 5 秒缓存（彻底消除渲染线程磁盘 I/O）。
+- **图形热路径：** 无锁生命周期读取、OpenGL 空帧零调用、Vulkan 64 位 SWAR + `MemoryUtil` 直址像素转换与紧致脏矩形局部提交。
 
 ---
 
-## 默认快捷键
+## 安装方式
 
-| 按键 | 功能 |
-| --- | --- |
-| `F8` | 打开 StreamShield 配置界面（无其他界面打开时） |
-| `F9` | 切换紧急捕获防护遮罩（游戏内） |
-| `Left Alt`（按住） | 临时在聊天输入框中显示真实玩家名 |
-
-所有按键均可在 Minecraft 的 **控制 → 按键绑定** 中自由修改。
-
----
-
-## 运行要求与兼容性
-
-请下载与你当前 **Minecraft 版本**及**模组加载器**对应的 JAR 文件。
-
-| 分支 | Minecraft | Java | Fabric | NeoForge |
-| --- | --- | --- | :---: | :---: |
-| `main` *（当前分支）* | `1.21.11` | `21+` | ✅ | ✅ |
-| `mc/26.1` | `26.1.2` | `25+` | ✅ | ✅ |
-
-| 加载器 | 必需依赖 | 可选 |
-| --- | --- | --- |
-| **Fabric** | Fabric Loader `>=0.18.6`、Fabric API、Architectury API `>=19.0.1`、Cloth Config `>=21.11.153` | Mod Menu |
-| **NeoForge** | NeoForge `21.11.x`、Architectury API (NeoForge)、Cloth Config (NeoForge) | — |
-
-> [!IMPORTANT]
-> **OBS 遮罩**与**捕获防护**依赖 Windows 端 OpenGL 钩子，仅针对 **OBS 游戏捕获（Game Capture）** 设计；显示器捕获或窗口捕获无法保证排除遮罩层。正式开播前请务必在 OBS 预览中实测确认（参考 [docs/V1.1.3_ACCEPTANCE.md](docs/V1.1.3_ACCEPTANCE.md)）。
+1. 为目标 Minecraft 版本安装 **Fabric Loader** 或 **NeoForge**。
+2. 前往 [GitHub Releases](https://github.com/EmbersDrift/StreamShield/releases) 下载对应版本的 `StreamShield` JAR 文件。
+3. 安装前置依赖：
+   - **Fabric：** Fabric API、Cloth Config、Architectury API（可选 Mod Menu）
+   - **NeoForge：** Cloth Config、Architectury API
+4. 启动游戏后按 **`F8`** 打开设置界面（按 **`F9`** 切换防窥护盾）。
 
 ---
 
 ## 从源码构建
 
-`main` 分支需要 **JDK 21+**。
+```bash
+# Fabric
+./gradlew test build
 
-```powershell
-# 构建并测试 Fabric 版本
-.\gradlew.bat build
-
-# 构建并测试 NeoForge 版本
-.\gradlew.bat -p neoforge build
+# NeoForge
+./gradlew -p neoforge test build
 ```
 
-构建产物位置：
-- Fabric：`build/libs/[1.21.11]StreamShield-1.1.5-fabric.jar`
-- NeoForge：`neoforge/build/libs/[1.21.11]StreamShield-1.1.5-neoforge.jar`
+构建产物分别位于 `build/libs/`（Fabric）和 `neoforge/build/libs/`（NeoForge）。
 
 ---
 
-## CI / 发布
+## 开源许可与致谢
 
-GitHub Actions（见 [`.github/workflows/build.yml`](.github/workflows/build.yml)）会在 `main` 与 `mc/26.1` 的每次推送或 PR 时自动构建并测试 **Fabric** 与 **NeoForge** 双端产物；推送 `v*` 标签时会校验 `mod_version`、从 [`docs/CHANGELOG.md`](docs/CHANGELOG.md) 提取版本更新日志，并自动发布包含双端 JAR 的 **GitHub Release**。
+StreamShield 采用 **MIT 许可证** 开源（详见 [LICENSE](LICENSE)）。
 
----
-
-## 许可与第三方声明
-
-本项目基于 **MIT 许可**发布，详见 [`LICENSE`](LICENSE)。
-
-本项目包含移植自 [obs-overlay](https://github.com/zziger/obs-overlay)（作者 **zziger / Artem Dzhemesiuk**，同样为 **MIT 许可**）的代码。遵循其许可条款，原始版权声明与许可文本已保留在 [`NOTICE.txt`](src/main/resources/NOTICE.txt) 与 [`licenses/OBS_OVERLAY_LICENSE.txt`](licenses/OBS_OVERLAY_LICENSE.txt) 中，并随发行 JAR 一同打包。
+- **上游署名（MIT）：** 早期 OpenGL HUD 重定向与 `wglSwapBuffers` 钩子的基础思路移植自 **zziger** 的 [obs-overlay](https://github.com/zziger/obs-overlay)（MIT 许可）。
+- **StreamShield 原创自研：** 其余全部核心架构与功能均为 StreamShield 原创实现，包括：
+  - **Minecraft 1.21.11、26.1.2、26.2、26.3、26.4** 全系列架构迁移（含 `GuiGraphicsExtractor`、SDL3、RenderPearl、`GuiPipeline`）与 **Fabric + NeoForge** 双端完整适配；
+  - 面向 MC 26.2–26.4 的 **原生 Vulkan 防录屏独立叠加窗口体系**（Win32 `WDA_EXCLUDEFROMCAPTURE` 分层透明窗、异步围栏 GPU 回读、64 位 SWAR + `UpdateLayeredWindowIndirect` 局部脏区提交、拖拽/缩放即时隐藏与恢复）；
+  - 全套 **文本、计分板、告示牌、物品、书本与多源皮肤脱敏管线**、Aho-Corasick 性能优化引擎、`F9` 防窥护盾、多服务器方案系统及全新 **6 标签页原版风格 UI**。
