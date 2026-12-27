@@ -1,162 +1,107 @@
-<div align="center">
-
-<img src="Icon.png" alt="StreamShield Icon" width="128" />
-
 # StreamShield
 
-**Client-side stream privacy & OBS overlay mod for Minecraft**
+[English](README.md) | [简体中文](README.zh.md)
 
-**[English](README.md) | [简体中文](README_CN.md)**
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1.2%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4-brightgreen.svg)](https://github.com/EmbersDrift/StreamShield/releases)
+[![Loaders](https://img.shields.io/badge/Loaders-Fabric%20%7C%20NeoForge-orange.svg)](https://github.com/EmbersDrift/StreamShield/releases)
 
-[![Version](https://img.shields.io/badge/version-1.1.5-2ea44f?style=flat-square)](docs/CHANGELOG.md)
-[![Minecraft](https://img.shields.io/badge/Minecraft-1.21.11%20%7C%2026.1.2-3b82f6?style=flat-square)](https://github.com/EmbersDrift/StreamShield/releases)
-[![Loaders](https://img.shields.io/badge/Loader-Fabric%20%7C%20NeoForge-f59e0b?style=flat-square)](#requirements--compatibility)
-[![License](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
-[![Build](https://github.com/EmbersDrift/StreamShield/actions/workflows/build.yml/badge.svg)](https://github.com/EmbersDrift/StreamShield/actions/workflows/build.yml)
+**StreamShield** (mod ID: `live_hider`) is a client-side Minecraft privacy mod built for streamers and content creators. It combines a Windows **OBS-invisible overlay** (supporting both **OpenGL** and **native Vulkan**) with a high-performance **text, scoreboard, and skin sanitization pipeline**—so you can see what you need while your stream stays clean.
 
-</div>
+> **Safe by Default:** On a fresh install, **all privacy toggles and overlays start disabled (`false`)**. You will never get a surprise black screen or hidden HUD on first launch—press **`F8`** in-game to enable only what you need.
 
 ---
 
-**StreamShield** (`live_hider`) is a **pure client-side** Minecraft mod built to keep your livestreams and recordings safe from accidental leaks. It combines two complementary layers:
+## Supported Versions & Backends
 
-1. **Client Display Rewriting** — locally anonymizes player names, rewrites scoreboards, redacts sensitive words and server addresses, normalizes renamed items, filters signs/books/containers, and obfuscates skins without touching server data.
-2. **OBS Overlay & Capture Shield (Windows)** — redirects selected HUD elements and private config screens to an independent overlay target so **you still see them in-game, while OBS Game Capture does not**.
+All 5 active branches support both **Fabric** and **NeoForge**.
 
-> [!NOTE]
-> Starting in **v1.1.5**, all privacy and overlay switches default to **OFF** on fresh installs so nothing changes unexpectedly before you configure StreamShield. Press **`F8`** in-game (or open **Mod Menu**) to enable the protections you need, and check the built-in **Pre-Stream Check** before going live.
+| Minecraft | Branch | Java | Loaders | OBS Overlay Backends (Windows) |
+| :--- | :--- | :--- | :--- | :--- |
+| **1.21.11** | `main` | Java 21+ | Fabric, NeoForge | OpenGL |
+| **26.1.2** | `mc/26.1` | Java 25+ | Fabric, NeoForge | OpenGL |
+| **26.2** | `mc/26.2` | Java 25+ | Fabric, NeoForge | OpenGL + **Native Vulkan** |
+| **26.3** | `mc/26.3` | Java 25+ | Fabric, NeoForge | OpenGL + **Native Vulkan** |
+| **26.4** | `mc/26.4` | Java 25+ | Fabric, NeoForge | OpenGL + **Native Vulkan** |
 
----
-
-## In-Game Visual Comparisons
-
-### 1. OBS Overlay — Streamer View vs. OBS Capture
-
-Keep HUD elements (scoreboard, hotbar, health/hunger/XP, subtitles, chat, TAB, titles, effects, F3 debug, etc.) visible on your monitor while excluding them cleanly from OBS Game Capture.
-
-| Streamer View (Original HUD) | OBS Capture View (Overlay Active) |
-| :---: | :---: |
-| ![Original HUD](docs/default.jpg) | ![OBS Overlay Active](docs/overlay.jpg) |
-| Full in-game HUD visible locally (scoreboard, main HUD, hotbar, subtitles) | Redirected HUD components completely excluded from the captured frame |
-
-### 2. Scoreboard Chain Rewriting & Server Address Masking
-
-Rewrite server branding, lobby IDs, gradient/split-style text, and resource-pack Unicode glyphs in order without breaking unrelated stats or formatting.
-
-| Before (Original Scoreboard) | After (Rewritten Scoreboard) |
-| :---: | :---: |
-| ![Original Scoreboard](docs/default.jpg) | ![Rewritten Scoreboard](docs/scoreboard.jpg) |
-| Shows `HOPLITE ROYALE` title and `ip: hoplite.gg` | Rewritten to `UHC` and `ip:custom`; stats stay intact and nearby players show `[Player]#...` |
-
-### 3. Skin Obfuscation & Self Name Hiding
-
-Hide your own nametag and replace player skins with Steve, a fixed substitute skin, or a random pool (Mojang, LittleSkin, Ely.by, custom URL template, or local PNG folder).
-
-| Original Skin (Self Name Hidden) | Skin Obfuscation (Steve) |
-| :---: | :---: |
-| ![Original Skin with Self Name Hidden](docs/name-hiding.jpg) | ![Steve Skin Obfuscation](docs/skin-hiding.jpg) |
-| Custom player skin shown locally with self nametag hidden | Replaced with Steve on the client (independent controls for self & other players) |
-
-### 4. Item Name Normalization
-
-Display custom-renamed server or anvil items using their native localized name on the client only—without altering item NBT, anvil input, or server behavior.
-
-<div align="center">
-
-![Item Name Normalization](docs/item-normalize.jpg)
-
-*Server-renamed lobby compass displayed as its normalized name (`compass`) while preserving tooltip lore and server data.*
-
-</div>
+> **Cross-platform note:** The OBS-invisible overlay layer requires **Windows** (using native Win32/OpenGL/Vulkan capture-exclusion APIs). All text, chat, scoreboard, sign, book, item, and skin privacy features work on **Windows, macOS, and Linux**.
 
 ---
 
-## Features
+## OpenGL & Native Vulkan Dual-Backend Architecture
 
-- **Player Name Anonymization**
-  - Stable per-session aliases (`[Player]#0000` by default) across nametags, TAB, chat, and scoreboards.
-  - Independent master switches for **self** and **other players**.
-  - Self-name modes: `HIDE`, `CUSTOM` (supports `§` and `&` formatting codes with live input preview; `&&` for literal `&`), or `RANDOM`.
-  - Optional chat-input sanitization that masks names while typing without changing the message sent to the server; hold **`Left Alt`** to peek at the real input.
-- **Content Redaction & Surface Filters**
-  - Keyword/regex redaction accelerated by a zero-allocation Aho-Corasick pre-filter, plus automatic current server name/IP detection.
-  - Built-in narrow privacy preset and optional strict chat-filter preset.
-  - Separate opt-in display filters for **world signs** (redact or hide), **item tooltips**, **container titles**, and **book-view text**.
-- **Scoreboard Rule Chain & Assistant**
-  - Ordered `match → replacement` rules supporting cross-component styled/gradient text, `unicode:U+...` sequences, and font-qualified `glyph:namespace:font|U+...` rules (see [docs/SCOREBOARD_UNICODE.md](docs/SCOREBOARD_UNICODE.md)).
-  - Built-in Scoreboard Rule Assistant with live glyph previews and opt-in pre-rewrite diagnostics.
-- **Localized Item Name Normalization**
-  - Resolves items via their native translation key and active resource packs for client display only.
-- **Skin Obfuscation**
-  - Separate `ORIGINAL` / `STEVE` / `CUSTOM` / `RANDOM` modes for yourself and other players.
-  - Multiple skin sources: `MOJANG`, `LITTLESKIN`, `ELYBY`, `URL_TEMPLATE`, and `LOCAL_FOLDER`.
-- **OBS Overlay & Capture Shield (Windows)**
-  - Redirects 10 HUD components (`debug_menu`, `chat`, `chat_bar`, `player_list`, `subtitles`, `scoreboards`, `actionbar`, `title_subtitle`, `effects`, `main_hud`) and selected screens away from OBS Game Capture.
-  - **Config Capture Protection**: latched solid capture shield keeps private StreamShield menus in the local overlay with explicit confirmation before resuming capture.
-  - **Emergency Shield (`F9`)**: instantly engage/toggle capture protection in-game.
-  - Cached-HUD frame retention (prevents flicker on clients that reuse HUD frames), 0×0 window self-healing, and zero-overhead skip when nothing is drawn to the overlay.
-- **Server Presets, Export/Import & Pre-Stream Check**
-  - Optional per-server privacy presets, safe allowlisted preset export/import with pre-import backups, and an in-game pre-stream readiness screen.
+StreamShield automatically detects your active Minecraft graphics backend and selects the matching privacy overlay pipeline:
+
+### 1. OpenGL Backend (`1.21.11` – `26.4`)
+- Redirects selected HUD elements (F3 debug screen, chat, chat input, Tab list, scoreboard, etc.) to an offscreen framebuffer composited after OBS Game Capture hooks `wglSwapBuffers`.
+- Includes zero-draw empty-frame skipping, `glScissor` dirty-region clipping, `0×0` minimize/fullscreen self-healing, and a swap-present watchdog to prevent silent HUD disappearance.
+- **OBS Setup:** Use **Game Capture** and **uncheck** *"Capture third-party overlays (such as steam)"* in the Game Capture properties.
+
+### 2. Native Vulkan Backend (`26.2` – `26.4`, Original Implementation)
+- Uses a dedicated layered Win32 top-level window protected with `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`—visible to you, completely invisible to OBS Game/Window/Display Capture.
+- Powered by asynchronous fenced GPU readback, 64-bit SWAR pixel conversion, `UpdateLayeredWindowIndirect` dirty-rectangle uploads, and `SetWindowSubclass` instant hide-on-drag/resize with automatic restore on release.
+- **Usage Notes:**
+  - Run Minecraft in **Windowed** or **Borderless Fullscreen** mode for the layered overlay window to appear above the game.
+  - **NeoForge (`26.2` – `26.4`) + Vulkan:** Because NeoForge's default early loading window uses an OpenGL context, set `earlyWindowControl = false` in `config/fml.toml` when running Vulkan.
 
 ---
 
-## Default Keybindings
+## Key Features
 
-| Key | Action |
-| --- | --- |
-| `F8` | Open StreamShield configuration screen (when no screen is open) |
-| `F9` | Toggle Emergency Capture Shield (in-game) |
-| `Left Alt` (hold) | Temporarily reveal real names inside the chat input box |
+### Privacy & Redaction Pipeline
+- **Player Name Anonymization:** Hide, customize, or randomize your own name and other players' names across chat, Tab list, nametags, and chat input.
+- **Keyword, Regex & Server IP Redaction:** Built-in, strict, and custom word/regex lists with automatic current server address detection and replacement.
+- **Scoreboard Rule Chain & Helper:** Ordered rewrite rules with cross-style matching, `unicode:` / `glyph:` resource-pack character matching, live glyph preview, and a one-click **Scoreboard Sample Helper** to capture live scoreboard lines.
+- **World & UI Text Sanitization:** Optional item name normalization, item tooltip filtering, container title filtering, sign text filtering/blanking, and book text sanitization.
+- **Multi-Source Skin Privacy:** Override your own or other players' skins with Steve, a fixed custom skin, or a randomized pool from **Mojang**, **LittleSkin**, a **custom URL template**, or a **local folder**.
+- **Capture Shield (`F9`) & Server Profiles:** Emergency capture shield hotkey to mask sensitive screens/config UIs from OBS, plus per-server privacy profiles with JSON import/export.
 
-All keys can be rebound in Minecraft's **Controls → Key Binds** menu.
+### Vanilla-Style 6-Tab Config UI (`F8`)
+Redesigned to blend seamlessly with Minecraft's native menu aesthetic:
+1. **Live Overlay:** Live status card (OpenGL/Vulkan readiness), common HUD toggles upfront, advanced HUDs & auto-hide neatly folded.
+2. **Text & World:** Redaction & server IP, items & containers, signs & books.
+3. **Players & Skins:** Organized by *Yourself*, *Other Players*, and *Skin Sources & Pool* with localized cycle buttons.
+4. **Scoreboard Rules:** Direct access to the Scoreboard Helper, rule summaries directly in collapsed headers, and live glyph preview slots.
+5. **Shield & Profiles:** `F9` Capture Shield controls and per-server profile management / import & export.
+6. **Checks & Debug:** Pre-stream status summary, live redaction preview, safe diagnostic report export, and developer troubleshooting tools.
+
+### Zero-Compromise Performance
+- **Text Hot Path:** Zero-allocation Aho-Corasick DFA pre-filter (`LiteralFastFilter`), version-stamped 256-entry scoreboard component cache, lock-free sampling ring, copy-on-write `SafeText`, and 5-second local skin path caching (zero render-thread disk I/O).
+- **Graphics Hot Path:** Lock-free lifecycle reads, zero-GL empty frames on OpenGL, 64-bit SWAR + direct `MemoryUtil` pixel conversion and tight dirty-rect DWM uploads on Vulkan.
 
 ---
 
-## Requirements & Compatibility
+## Installation
 
-Choose the release jar matching both your **Minecraft version** and **mod loader**.
-
-| Branch | Minecraft | Java | Fabric | NeoForge |
-| --- | --- | --- | :---: | :---: |
-| `main` | `1.21.11` | `21+` | ✅ | ✅ |
-| `mc/26.1` *(this branch)* | `26.1.2` | `25+` | ✅ | ✅ |
-
-| Loader | Required Dependencies | Optional |
-| --- | --- | --- |
-| **Fabric** | Fabric Loader `>=0.19.3`, Fabric API, Architectury API `>=20.0.12`, Cloth Config `>=26.1.154` | Mod Menu |
-| **NeoForge** | NeoForge `26.1.2.x`, Architectury API (NeoForge), Cloth Config (NeoForge) | — |
-
-> [!IMPORTANT]
-> The **OBS Overlay** and **Capture Shield** rely on Windows OpenGL hooks and are designed for **OBS Game Capture**. Display/Window Capture is not guaranteed to exclude the overlay. Always verify your OBS preview (see [docs/V1.1.3_ACCEPTANCE.md](docs/V1.1.3_ACCEPTANCE.md)) before going live.
+1. Install **Fabric Loader** or **NeoForge** for your target Minecraft version.
+2. Download the matching `StreamShield` JAR from [GitHub Releases](https://github.com/EmbersDrift/StreamShield/releases).
+3. Install required dependencies:
+   - **Fabric:** Fabric API, Cloth Config, Architectury API *(Mod Menu optional)*
+   - **NeoForge:** Cloth Config, Architectury API
+4. Launch the game and press **`F8`** to open StreamShield settings (`F9` toggles the Capture Shield).
 
 ---
 
 ## Building from Source
 
-Requires **JDK 25+** (Java 26 also works) on the `mc/26.1` branch.
+```bash
+# Fabric
+./gradlew test build
 
-```powershell
-# Build & test Fabric
-.\gradlew.bat build
-
-# Build & test NeoForge
-.\gradlew.bat -p neoforge build
+# NeoForge
+./gradlew -p neoforge test build
 ```
 
-Output jars:
-- Fabric: `build/libs/[26.1.2]StreamShield-1.1.5-fabric.jar`
-- NeoForge: `neoforge/build/libs/[26.1.2]StreamShield-1.1.5-neoforge.jar`
-
----
-
-## CI / Releases
-
-GitHub Actions (see [`.github/workflows/build.yml`](.github/workflows/build.yml)) builds and tests both **Fabric** and **NeoForge** on every push/PR to `main` and `mc/26.1`. Pushing a version tag (`v*`) verifies `mod_version`, extracts release notes from [`docs/CHANGELOG.md`](docs/CHANGELOG.md), and publishes a **GitHub Release** with both jars attached.
+Artifacts are output to `build/libs/` (Fabric) and `neoforge/build/libs/` (NeoForge).
 
 ---
 
 ## License & Attribution
 
-This project is licensed under the **MIT License** — see [`LICENSE`](LICENSE).
+StreamShield is licensed under the **MIT License** (see [LICENSE](LICENSE)).
 
-StreamShield includes code ported from [obs-overlay](https://github.com/zziger/obs-overlay) by **zziger (Artem Dzhemesiuk)**, also licensed under the **MIT License**. Original copyright and license notices are preserved in [`NOTICE.txt`](src/main/resources/NOTICE.txt) and [`licenses/OBS_OVERLAY_LICENSE.txt`](licenses/OBS_OVERLAY_LICENSE.txt), and are bundled inside every release jar.
+- **Upstream Attribution (MIT):** The early OpenGL HUD redirection concept and initial `wglSwapBuffers` hook foundation were ported from [obs-overlay](https://github.com/zziger/obs-overlay) by **zziger** under the MIT License.
+- **Original StreamShield Work:** All subsequent architecture and features are original implementations by the StreamShield authors, including:
+  - Full port and maintenance across **Minecraft 1.21.11, 26.1.2, 26.2, 26.3, and 26.4** (`GuiGraphicsExtractor`, SDL3, RenderPearl, `GuiPipeline`) for both **Fabric and NeoForge**;
+  - The **native Vulkan capture-excluded overlay system** for MC 26.2–26.4 (Win32 `WDA_EXCLUDEFROMCAPTURE` layered window, async fenced GPU readback, 64-bit SWAR + `UpdateLayeredWindowIndirect` dirty-rect submission, drag/resize hide-and-restore);
+  - The entire **text, scoreboard, sign, item, book, and multi-source skin privacy pipeline**, Aho-Corasick performance engine, `F9` Capture Shield, per-server profiles, and the redesigned **6-tab vanilla-style UI**.
