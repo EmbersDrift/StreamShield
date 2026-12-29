@@ -113,7 +113,7 @@ tasks.register('overlaySmoke', net.fabricmc.loom.task.prod.ClientProductionRunTa
     }
     runDir = layout.buildDirectory.dir("overlay-smoke-${label}")
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
-    jvmArgs.addAll('-Xmx2G', '-Dstreamshield.smoke=true',
+    jvmArgs.addAll('-Xmx2G', '-Dmax.bg.threads=2', '-Dstreamshield.smoke=true',
         '-Dstreamshield.smoke.benchmark=' + providers.gradleProperty('smokeBenchmark').getOrElse('false'),
         '-Dstreamshield.smoke.width=' + providers.gradleProperty('smokeWidth').getOrElse('854'),
         '-Dstreamshield.smoke.height=' + providers.gradleProperty('smokeHeight').getOrElse('480'),

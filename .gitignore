@@ -5,7 +5,6 @@ out/
 
 # --- Git worktrees (parallel MC-version checkouts live under .worktrees/) ---
 .worktrees/
-.gitee-fix/
 
 # --- Game/launcher logs (never part of the build) ---
 logs/

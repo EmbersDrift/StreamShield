@@ -6,7 +6,7 @@ import org.lwjgl.system.MemoryUtil;
  * Lightweight, zero-allocation CPU/vector drawing surface writing directly into a
  * {@code WDA_EXCLUDEFROMCAPTURE} Win32 DIB (bottom-up premultiplied BGRA8) with dirty-rect tracking.
  *
- * <p>Intended for high-frequency, low-coverage elements (e.g. entity hitboxes or guides) that need
+ * <p>Intended for high-frequency, low-coverage elements (e.g. vector guides or custom markers) that need
  * sub-frame latency without Vulkan GPU readback overhead.
  */
 public final class DirectOverlayCanvas {
