@@ -1,33 +1,51 @@
 package livehider;
 
+import livehider.api.DirectOverlayPainter;
 import livehider.api.IOverlayAPI;
 import livehider.api.impl.DummyOverlayAPI;
 import livehider.api.impl.NormalOverlayAPI;
 import livehider.component.AllDefaultOverlayComponents;
+import livehider.component.IOverlayComponent;
+import livehider.component.OverlayComponentRegistry;
 import livehider.overlay.OverlayHook;
 import livehider.overlay.OverlayHookException;
 import livehider.overlay.OverlayLifecycle;
 import livehider.overlay.OverlayRenderer;
 import livehider.overlay.OverlayUtils;
+import livehider.overlay.WindowOverlayHooks;
 import livehider.text.Redactor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.InputStream;
+import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Shared configuration and resource-driven overlay lifecycle for both loaders. */
 public final class LiveHider {
     public static final String ID = "live_hider";
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
+    private static final long ACTIVE_CACHE_INTERVAL_NANOS = 250_000_000L; // 4 Hz
     private static final OverlayLifecycle LIFECYCLE = new OverlayLifecycle();
+    private static final ConcurrentHashMap<String, DirectOverlayPainter> DIRECT_PAINTERS = new ConcurrentHashMap<>();
+    private static volatile DirectOverlayPainter[] directPainterSnapshot = new DirectOverlayPainter[0];
     private static OverlayRenderer renderer;
     private static IOverlayAPI api = new DummyOverlayAPI();
+
+    // 4 Hz cached active-overlay probe + fullscreen hot-reapply tracker (wrap-safe nanoTime).
+    private static volatile boolean cachedActiveOverlay;
+    private static volatile boolean activeOverlayCacheValid;
+    private static long activeOverlayCheckedAt;
+    private static boolean fullscreenSyncInitialized;
+    private static boolean lastFullscreenOverlayActive;
+    private static long nextFullscreenSyncAt;
 
     private LiveHider() {}
 
@@ -44,11 +62,104 @@ public final class LiveHider {
     @Nullable
     public static OverlayRenderer getRenderer() { return getIsInitialized() ? renderer : null; }
 
+    public static void invalidateActiveOverlayCache() {
+        activeOverlayCacheValid = false;
+    }
+
+    /**
+     * Returns true when any HUD component, screen redirect, configuration shield, test icon,
+     * or direct-draw painter is active. Cached at 4 Hz to avoid per-frame map iteration.
+     */
+    public static boolean hasAnyActiveOverlay() {
+        if (livehider.client.PrivacyShield.active() || directPainterSnapshot.length > 0) {
+            return true;
+        }
+        long now = System.nanoTime();
+        if (activeOverlayCacheValid && (now - activeOverlayCheckedAt) < ACTIVE_CACHE_INTERVAL_NANOS) {
+            return cachedActiveOverlay;
+        }
+        boolean active = computeActiveOverlay();
+        cachedActiveOverlay = active;
+        activeOverlayCheckedAt = now;
+        activeOverlayCacheValid = true;
+        return active;
+    }
+
+    private static boolean computeActiveOverlay() {
+        if (livehider.client.PrivacyShield.active() || directPainterSnapshot.length > 0) return true;
+        for (int i = 0, n = OverlayComponentRegistry.components.size(); i < n; i++) {
+            IOverlayComponent comp = OverlayComponentRegistry.components.get(i);
+            if (comp != null && comp.isOverlayEnabled()) return true;
+        }
+        LiveHiderConfig config = LiveHiderConfig.get();
+        if (config == null) return false;
+        if (config.hideAllScreens || config.overlayHandledScreensEnabled
+                || config.protectConfigUi || config.showTestIcon) {
+            return true;
+        }
+        for (Boolean enabled : config.overlayComponents.values()) {
+            if (Boolean.TRUE.equals(enabled)) return true;
+        }
+        for (Boolean enabled : config.overlayScreensList.values()) {
+            if (Boolean.TRUE.equals(enabled)) return true;
+        }
+        return false;
+    }
+
+    public static void registerDirectOverlay(String id, DirectOverlayPainter painter) {
+        if (id == null || id.isEmpty() || painter == null) return;
+        DIRECT_PAINTERS.put(id, painter);
+        refreshDirectPainterSnapshot();
+    }
+
+    public static void unregisterDirectOverlay(String id) {
+        if (id == null || id.isEmpty()) return;
+        if (DIRECT_PAINTERS.remove(id) != null) {
+            refreshDirectPainterSnapshot();
+        }
+    }
+
+    private static void refreshDirectPainterSnapshot() {
+        directPainterSnapshot = DIRECT_PAINTERS.values().toArray(new DirectOverlayPainter[0]);
+        invalidateActiveOverlayCache();
+    }
+
+    public static DirectOverlayPainter[] directOverlayPainters() {
+        return directPainterSnapshot;
+    }
+
+    /**
+     * Monitors transitions of {@link #hasAnyActiveOverlay()} at 4 Hz on Windows and hot-reapplies
+     * the fullscreen window mode so Exclusive Fullscreen / DirectFlip never covers the private layer.
+     */
+    public static void syncFullscreenMode() {
+        if (Util.getPlatform() != Util.OS.WINDOWS) return;
+        long now = System.nanoTime();
+        if (fullscreenSyncInitialized && (now - nextFullscreenSyncAt) < 0L) return;
+        nextFullscreenSyncAt = now + ACTIVE_CACHE_INTERVAL_NANOS;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.getWindow() == null) return;
+        boolean active = hasAnyActiveOverlay();
+        var window = mc.getWindow();
+        if (!((Object) window instanceof WindowOverlayHooks hooks)) return;
+        boolean inFullscreen = hooks.liveHider$isAnyFullscreen();
+        boolean changed = fullscreenSyncInitialized && active != lastFullscreenOverlayActive;
+        boolean stuckExclusive = active && window.isExclusiveFullscreen();
+        fullscreenSyncInitialized = true;
+        lastFullscreenOverlayActive = active;
+
+        if ((changed && inFullscreen) || stuckExclusive) {
+            hooks.liveHider$reapplyFullscreenMode();
+        }
+    }
+
     public static void init() {
         LiveHiderConfig.init();
         AllDefaultOverlayComponents.init();
         LiveHiderConfig.ensureFile();
         Redactor.setup();
+        invalidateActiveOverlayCache();
         Properties build = new Properties();
         try (InputStream stream = LiveHider.class.getResourceAsStream("/live_hider-build.properties")) {
             if (stream != null) build.load(stream);
@@ -73,6 +184,7 @@ public final class LiveHider {
 
     /** Called on the render thread before GUI extraction each frame. */
     public static void beginOverlayFrame() {
+        syncFullscreenMode();
         // Lock-free fast-path during steady gameplay (99.99% of frames).
         if (getIsInitialized()) {
             try {

@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import livehider.LiveHider;
 import livehider.LiveHiderConfig;
 import livehider.mixin.accessor.SkinManagerInvoker;
+import livehider.text.PrivacyExemptions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.SkinManager;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
@@ -42,9 +43,11 @@ public final class RandomSkinManager {
     private static volatile String cachedSource = "MOJANG";
     private static volatile String cachedSourceKey = "";
     private static volatile String cachedCustomCandidate;
+    private static volatile boolean hasLocalCustomScan;
     private static volatile long nextLocalCustomScanNanos;
     private static volatile String localPoolFolder = "";
     private static volatile List<String> localPool = List.of();
+    private static volatile boolean hasLocalPoolScan;
     private static volatile long nextLocalPoolScanNanos;
     private static volatile long sessionSalt = ThreadLocalRandom.current().nextLong();
 
@@ -70,13 +73,16 @@ public final class RandomSkinManager {
     /** Called after settings are saved or reloaded; no render-path list rebuilding is needed. */
     public static void invalidateConfigCache() {
         cachedConfig = null;
-        nextLocalPoolScanNanos = 0L;
-        nextLocalCustomScanNanos = 0L;
+        hasLocalPoolScan = false;
+        hasLocalCustomScan = false;
     }
 
     public static PlayerSkin getSkin(SkinManager skinManager, GameProfile profile) {
         LiveHiderConfig config = LiveHiderConfig.get();
         if (config == null || profile == null || profile.id() == null) {
+            return null;
+        }
+        if (PrivacyExemptions.isExempt(profile.id())) {
             return null;
         }
         ensureConfigCache(config);
@@ -120,12 +126,13 @@ public final class RandomSkinManager {
     private static String customCandidate(LiveHiderConfig config, int sourceKind) {
         if (sourceKind == SOURCE_LOCAL) {
             long now = System.nanoTime();
-            if (now < nextLocalCustomScanNanos) return cachedCustomCandidate;
+            if (hasLocalCustomScan && (now - nextLocalCustomScanNanos) < 0L) return cachedCustomCandidate;
             synchronized (LOCAL_POOL_LOCK) {
                 now = System.nanoTime();
-                if (now >= nextLocalCustomScanNanos) {
+                if (!hasLocalCustomScan || (now - nextLocalCustomScanNanos) >= 0L) {
                     cachedCustomCandidate = LocalSkinLookup.resolveSkinFile(config.skinLocalFolder, config.skinCustomSkin);
                     nextLocalCustomScanNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                    hasLocalCustomScan = true;
                 }
                 return cachedCustomCandidate;
             }
@@ -157,13 +164,14 @@ public final class RandomSkinManager {
     private static List<String> localFolderPool(LiveHiderConfig config) {
         String folder = config == null ? "" : config.skinLocalFolder.trim();
         long now = System.nanoTime();
-        if (folder.equals(localPoolFolder) && now < nextLocalPoolScanNanos) return localPool;
+        if (folder.equals(localPoolFolder) && hasLocalPoolScan && (now - nextLocalPoolScanNanos) < 0L) return localPool;
         synchronized (LOCAL_POOL_LOCK) {
             now = System.nanoTime();
-            if (!folder.equals(localPoolFolder) || now >= nextLocalPoolScanNanos) {
+            if (!folder.equals(localPoolFolder) || !hasLocalPoolScan || (now - nextLocalPoolScanNanos) >= 0L) {
                 localPool = LocalSkinLookup.listPngFiles(folder);
                 localPoolFolder = folder;
                 nextLocalPoolScanNanos = now + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+                hasLocalPoolScan = true;
             }
             return localPool;
         }
@@ -201,7 +209,7 @@ public final class RandomSkinManager {
             accountPool = sanitizedAccountPool(config);
             if (cachedSourceKind == SOURCE_LOCAL) {
                 cachedCustomCandidate = null;
-                nextLocalCustomScanNanos = 0L;
+                hasLocalCustomScan = false;
             } else {
                 String candidate = config == null || config.skinCustomSkin == null ? "" : config.skinCustomSkin.trim();
                 cachedCustomCandidate = MojangSkinLookup.isValidPlayerName(candidate) ? candidate : null;

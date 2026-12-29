@@ -25,4 +25,42 @@ class OverlayRegionTest {
         bounds.unknown();
         assertEquals(OverlayRegion.full(1920, 1080), bounds.pixels(1920, 1080, 3));
     }
+
+    @Test void splitsOppositeCornerHudElementsIntoDisjointSubRegions() {
+        var bounds = new OverlayRegion.Bounds();
+        // Top-left coords (60x20 GUI -> 180x60 px at scale 3) and bottom-right FPS (50x15 GUI -> 150x45 px).
+        bounds.include(4, 4, 64, 24);
+        bounds.include(580, 340, 630, 355);
+        OverlayRegion[] regions = bounds.regions(1920, 1080, 3);
+        assertEquals(2, regions.length, "Opposite corners must stay separate instead of inflating to full screen");
+        long totalArea = regions[0].area() + regions[1].area();
+        long fullArea = 1920L * 1080L;
+        assertTrue(totalArea * 20L < fullArea, "Disjoint area should be <5% of 1080p, was " + totalArea);
+        // Verify pairwise disjointness.
+        OverlayRegion a = regions[0], b = regions[1];
+        assertFalse(a.x() < b.x() + b.width() && a.x() + a.width() > b.x()
+            && a.y() < b.y() + b.height() && a.y() + a.height() > b.y());
+    }
+
+    @Test void capsMultiRegionsAtMaxRectsAndCollapsesDenseCoverage() {
+        var bounds = new OverlayRegion.Bounds();
+        // 12 widely spaced small rects across 1920x1080 -> must cap at MAX_RECTS (8).
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 4; col++) {
+                double x = col * 150 + 10;
+                double y = row * 110 + 10;
+                bounds.include(x, y, x + 20, y + 15);
+            }
+        }
+        OverlayRegion[] capped = bounds.regions(1920, 1080, 3);
+        assertTrue(capped.length >= 2 && capped.length <= OverlayRegion.MAX_RECTS);
+
+        // Dense coverage (>=70% of outer box) collapses cleanly to 1 region.
+        bounds.reset();
+        bounds.include(0, 0, 300, 180);
+        bounds.include(310, 0, 640, 180);
+        bounds.include(0, 190, 640, 360);
+        OverlayRegion[] dense = bounds.regions(1920, 1080, 3);
+        assertEquals(1, dense.length);
+    }
 }
