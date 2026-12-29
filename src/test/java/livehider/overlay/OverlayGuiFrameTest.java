@@ -235,6 +235,25 @@ class OverlayGuiFrameTest {
         }
     }
 
+    @Test
+    void handlesNegativeAndZeroCrossingNanoTimeSafely() {
+        var frame = new OverlayGuiFrame();
+        long negStart = -500_000_000L;
+        frame.beginFrame(true);
+        assertTrue(frame.beginDraw(true, negStart));
+        frame.endDraw(negStart);
+        frame.markPresented(negStart);
+
+        // Crosses zero from negative to positive nanoTime cleanly.
+        long nearZero = -100_000_000L;
+        frame.beginFrame(false);
+        frame.extracted();
+        assertFalse(frame.shouldRender(false, nearZero));
+        assertFalse(frame.shouldRender(false, 100_000_000L)); // 200ms elapsed (<250ms)
+        assertTrue(frame.shouldRender(false, 200_000_000L));  // 300ms elapsed (>=250ms)
+        assertTrue(frame.canHostRedirectedHud(200_000_000L));
+    }
+
     private static OverlayGuiFrame completedFrame() {
         var frame = new OverlayGuiFrame();
         frame.beginFrame(true);

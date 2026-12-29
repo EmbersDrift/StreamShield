@@ -76,6 +76,8 @@ public final class OverlaySmoke {
             return;
         }
         if (phase == 0) {
+            livehider.component.OverlayComponentRegistry.addIgnoredScreen(ProbeScreen.class);
+            livehider.component.OverlayComponentRegistry.addIgnoredScreen(OneShotScreen.class);
             configureWindow(mc);
             result.addProperty("backend", RenderSystem.getDevice().getDeviceInfo().backendName());
             result.addProperty("overlayStatus", LiveHider.getOverlayStatus());
@@ -84,6 +86,7 @@ public final class OverlaySmoke {
             verifyTextPrivacy(mc);
             AllDefaultOverlayComponents.chat.setOverlayEnabled(true);
             AllDefaultOverlayComponents.chat.setAutoHideEnabled(false);
+            require(LiveHider.getAPI().hasAnyActiveOverlay(), "apiReportsActiveOverlay");
             mc.gui.setScreen(new ProbeScreen());
             focusProbe(mc);
             if ("OpenGL".equalsIgnoreCase(result.get("backend").getAsString())) {
@@ -273,6 +276,12 @@ public final class OverlaySmoke {
             } else if (ticks == 10) {
                 require(livehider.client.LiveHiderConfigScreen.isActiveConfigScreen(mc.gui.screen()),
                     "configScreenOpensAndRenders");
+                if ("Vulkan".equalsIgnoreCase(result.get("backend").getAsString())) {
+                    Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+                    require(!CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                        (com.sun.jna.Pointer) field(nativeWindow, "window")),
+                        "nonChatScreenSuppressesPrivateHudOverlay");
+                }
                 mc.gui.setScreen(livehider.client.LiveHiderPreflightScreen.create(null));
             } else if (ticks == 20) {
                 require(livehider.client.LiveHiderPreflightScreen.isPreflightScreen(mc.gui.screen()),

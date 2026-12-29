@@ -50,6 +50,8 @@ class CaptureExcludedWindowTest {
             assertFalse(window.canDisplay());
             MsgUser32.INSTANCE.SendMessageW(owner, 0x0232, null, null); // WM_EXITSIZEMOVE
             assertFalse(window.isOwnerMovingOrSizing());
+            MsgUser32.INSTANCE.SendMessageW(owner, 0x0006, null, null); // WM_ACTIVATE (WA_INACTIVE)
+            assertFalse(window.canDisplay());
         } finally {
             user.DestroyWindow(owner);
         }

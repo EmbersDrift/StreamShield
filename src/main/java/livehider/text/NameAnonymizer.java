@@ -12,23 +12,26 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
  * Maps real player names to anonymized {@code [Player]#nnn} names for a single session.
  * Names are stable within a session (keyed by UUID + session salt) and change each time the
- * world/server is joined. Used by {@link SafeText} to rewrite rendered text (stream safety).
+ * world/server is joined. Honors {@link PrivacyExemptions} across all display surfaces.
  */
 public final class NameAnonymizer {
+    private static final Object STATE_LOCK = new Object();
     private static final Map<String, String> map = new HashMap<>();
-    // Name tags and the TAB overlay request the same display component every render frame. Keep
-    // their rewritten form per player instead of running the full text/regex pipeline every time.
-    private static final Map<UUID, DisplayNameCacheEntry> displayNameCache = new HashMap<>();
-    private static NameReplacementTable replacements = new NameReplacementTable(Map.of(), null);
-    private static String ownName;
-    private static long salt;
-    private static boolean active;
-    private static boolean revealInput;
+    // Tracks known (cleanName -> UUID) so exemption updates can re-apply or remove aliases immediately.
+    private static final Map<String, UUID> knownPlayerIds = new HashMap<>();
+    // Name tags and the TAB overlay request the same display component every render frame.
+    private static final Map<UUID, DisplayNameCacheEntry> displayNameCache = new ConcurrentHashMap<>();
+    private static volatile NameReplacementTable replacements = new NameReplacementTable(Map.of(), null);
+    private static volatile String ownName;
+    private static volatile long salt;
+    private static volatile boolean active;
+    private static volatile boolean revealInput;
     private static volatile long tableGeneration = 1L;
 
     private NameAnonymizer() {
@@ -39,21 +42,54 @@ public final class NameAnonymizer {
     }
 
     public static void resetSession() {
-        salt = new Random().nextLong();
-        map.clear();
-        displayNameCache.clear();
-        replacements = new NameReplacementTable(Map.of(), null);
-        ownName = null;
-        active = true;
-        revealInput = false;
-        tableGeneration++;
+        synchronized (STATE_LOCK) {
+            salt = new Random().nextLong();
+            map.clear();
+            knownPlayerIds.clear();
+            displayNameCache.clear();
+            replacements = new NameReplacementTable(Map.of(), null);
+            ownName = null;
+            active = true;
+            revealInput = false;
+            tableGeneration++;
+        }
     }
 
     /** Drop render-path display-name results after a configuration reload/save. */
     public static void invalidateDisplayNameCache() {
-        displayNameCache.clear();
-        map.clear();
-        rebuildReplacements();
+        synchronized (STATE_LOCK) {
+            displayNameCache.clear();
+            map.clear();
+            rebuildReplacementsLocked();
+        }
+    }
+
+    /** Re-evaluates all registered players when {@link PrivacyExemptions} changes (thread-safe). */
+    static void onExemptionsChanged() {
+        synchronized (STATE_LOCK) {
+            displayNameCache.clear();
+            LiveHiderConfig config = LiveHiderConfig.get();
+            if (active && config != null && !knownPlayerIds.isEmpty()) {
+                map.clear();
+                for (Map.Entry<String, UUID> entry : knownPlayerIds.entrySet()) {
+                    applyRegistrationLocked(config, entry.getKey(), entry.getValue());
+                }
+            } else {
+                map.clear();
+            }
+            rebuildReplacementsLocked();
+        }
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                mc.execute(() -> {
+                    refreshFromConnection();
+                    refreshChatDisplay();
+                });
+            }
+        } catch (Throwable ignored) {
+            // Headless unit test environments have no Minecraft instance.
+        }
     }
 
     private static boolean isPolicyEnabled(LiveHiderConfig config, boolean isSelf) {
@@ -62,10 +98,14 @@ public final class NameAnonymizer {
 
     /** Rebuild visible chat from original history after saving/reloading privacy settings. */
     public static void refreshChatDisplay() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc != null) mc.execute(() -> {
-            if (mc.gui != null) mc.gui.hud.getChat().rescaleChat();
-        });
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null) mc.execute(() -> {
+                if (mc.gui != null) mc.gui.hud.getChat().rescaleChat();
+            });
+        } catch (Throwable ignored) {
+            // Headless unit test environments have no Minecraft instance.
+        }
     }
 
     /** Register a player's real name so it can be anonymized everywhere it is rendered. */
@@ -74,37 +114,47 @@ public final class NameAnonymizer {
         if (!active || realName == null || config == null) {
             return;
         }
-        // Strip Minecraft § format codes so the key is the readable name; skip pure-format strings.
         String clean = LegacyFormatCodes.strip(realName);
         if (clean.isEmpty()) {
             return;
         }
-        // Self-name mode has priority over global player anonymization on every text surface.
-        // Keep its replacement in the same map used by chat, scoreboards and input fields, while
-        // name tags/TAB additionally use applySelfMode for their null/display-component behavior.
+        synchronized (STATE_LOCK) {
+            if (id != null) {
+                knownPlayerIds.put(clean, id);
+            } else {
+                knownPlayerIds.putIfAbsent(clean, null);
+            }
+            if (applyRegistrationLocked(config, clean, id)) {
+                displayNameCache.clear();
+                rebuildReplacementsLocked();
+            }
+        }
+    }
+
+    /** Updates {@link #map} for one player; returns true if the mapping changed. */
+    private static boolean applyRegistrationLocked(LiveHiderConfig config, String clean, UUID id) {
+        if (id != null && PrivacyExemptions.isExempt(id)) {
+            return map.remove(clean) != null;
+        }
         if (isOwnRealName(clean)) {
             ownName = clean;
             String replacement = config.anonymizeSelfName ? selfNameReplacement(config, clean, id) : null;
             String previous = replacement == null ? map.remove(clean) : map.put(clean, replacement);
-            if (!Objects.equals(previous, replacement)) {
-                displayNameCache.clear();
-                rebuildReplacements();
-            }
-            return;
+            return !Objects.equals(previous, replacement);
         }
-        // Recompute on configuration refresh too; the salt keeps aliases stable within this session.
         String replacement = config.anonymizeNames ? anonymousReplacement(config, clean, id) : null;
         String previous = replacement == null ? map.remove(clean) : map.put(clean, replacement);
-        if (!Objects.equals(previous, replacement)) {
-            // A newly known player can appear inside another player's decorated nickname.
-            displayNameCache.clear();
-            rebuildReplacements();
-        }
+        return !Objects.equals(previous, replacement);
     }
 
     /** True when {@code name} is the local player's own real (profile) name. */
     private static boolean isOwnRealName(String name) {
-        Minecraft mc = Minecraft.getInstance();
+        Minecraft mc;
+        try {
+            mc = Minecraft.getInstance();
+        } catch (Throwable ignored) {
+            return false;
+        }
         if (mc == null) {
             return false;
         }
@@ -135,17 +185,16 @@ public final class NameAnonymizer {
         return config.nameTemplate + num;
     }
 
-    private static void rebuildReplacements() {
+    private static void rebuildReplacementsLocked() {
         replacements = new NameReplacementTable(map, ownName);
         tableGeneration++;
     }
 
     public static boolean isActive() {
         LiveHiderConfig config = LiveHiderConfig.get();
-        return active
-            && config != null
-            && !map.isEmpty()
-            && (config.anonymizeNames || (config.anonymizeSelfName && hasSelfReplacement()));
+        if (!active || config == null) return false;
+        NameReplacementTable table = replacements;
+        return table.activePattern(config.anonymizeNames, config.anonymizeSelfName) != null;
     }
 
     public static void setRevealInput(boolean value) {
@@ -173,36 +222,25 @@ public final class NameAnonymizer {
         return applyNames(text, config.anonymizeNames);
     }
 
-    private static boolean hasSelfReplacement() {
-        return ownName != null && map.containsKey(ownName);
-    }
-
     /** @param includeAllNames false restricts rewriting to the local player's configured replacement. */
     private static String applyNames(String text, boolean includeAllNames) {
-        if (text == null || !active || map.isEmpty() || (!includeAllNames && !hasSelfReplacement())) {
+        if (text == null || !active) {
             return text;
         }
         LiveHiderConfig config = LiveHiderConfig.get();
         if (config == null) return text;
         String result = replacements.replace(text, includeAllNames && config.anonymizeNames, config.anonymizeSelfName);
-        if (config != null && config.debugLog && !result.equals(text)) {
+        if (config.debugLog && !result.equals(text)) {
             LiveHider.LOGGER.info("[LiveHider][name] Rewrote rendered text (content omitted)");
         }
         return result;
     }
 
-    /**
-     * Replace a string only when it <em>exactly</em> equals a known player name (whole line).
-     * Retained for callers that explicitly need an exact match. Scoreboard rendering now
-     * uses {@link #applyScoreboardToComponent(Component)} for embedded names as well.
-     */
     public static String applyExact(String text) {
         if (text == null || !isActive()) {
             return text;
         }
         LiveHiderConfig config = LiveHiderConfig.get();
-        // A self-name replacement keeps the anonymizer active even when global anonymization is
-        // disabled. In that mode, exact scoreboard rows may rewrite the local player only.
         return config == null ? text : replacements.replaceExact(text, config.anonymizeNames, config.anonymizeSelfName);
     }
 
@@ -219,12 +257,6 @@ public final class NameAnonymizer {
         return replacements.activePattern(config.anonymizeNames, config.anonymizeSelfName);
     }
 
-    /**
-     * Like {@link #applyExact(String)} but tolerant of Minecraft {@code §} format codes in the input:
-     * we compare the format-stripped text against known names, but if it exactly matches we return
-     * the anonymized name (dropping the colour codes). Used for whole-sidebar-row lines that carry
-     * leading colour/style codes around the player name.
-     */
     public static String applyExactStrip(String text) {
         if (text == null || !isActive()) {
             return text;
@@ -237,7 +269,12 @@ public final class NameAnonymizer {
 
     /** (Re)populate the name map from the connection's online players and the world's player entities. */
     public static void refreshFromConnection() {
-        Minecraft mc = Minecraft.getInstance();
+        Minecraft mc;
+        try {
+            mc = Minecraft.getInstance();
+        } catch (Throwable ignored) {
+            return;
+        }
         if (mc == null || mc.player == null) {
             return;
         }
@@ -269,24 +306,23 @@ public final class NameAnonymizer {
             return null;
         }
         if ("CUSTOM".equalsIgnoreCase(config.selfNameMode)) {
-            // Supports both § codes and & aliases while keeping ordinary Unicode/special
-            // characters literal. Parsing happens once per display-name cache entry.
             return SafeText.parseLegacyFormatting(config.selfCustomName == null ? "" : config.selfCustomName);
         }
         if ("OWN".equalsIgnoreCase(config.selfNameMode)) {
-            // Show the player's own real name unchanged (escape hatch to get back to normal).
             return name;
         }
         return SafeText.rewrite(name);
     }
 
     /**
-     * Render-path variant for player name tags and TAB entries. The source display component is
-     * normally stable between network updates, so caching here prevents a per-frame scan of every
-     * known player name and the associated regex/string allocations.
+     * Render-path variant for player name tags and TAB entries.
+     * Exempt UUIDs always retain their original display name untouched.
      */
     public static Component applyPlayerDisplayName(Component name, UUID playerId, boolean isSelf) {
         if (name == null || playerId == null) {
+            return name;
+        }
+        if (PrivacyExemptions.isExempt(playerId)) {
             return name;
         }
         LiveHiderConfig config = LiveHiderConfig.get();
@@ -302,5 +338,4 @@ public final class NameAnonymizer {
 
     private record DisplayNameCacheEntry(Component source, boolean isSelf, Component result) {
     }
-
 }

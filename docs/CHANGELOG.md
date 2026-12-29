@@ -12,6 +12,8 @@
 
 ### Performance
 
+- Replaced single-bounding-box `OverlayRegion` cropping with multi-rect dirty-region splitting (up to 8 disjoint rects) and packed multi-rect Vulkan `copyTextureToBuffer` + sub-rect 64-bit SWAR RGBA-to-premultiplied-BGRA conversion, cutting GPU readback bandwidth by 80–95% when opposite-corner HUD elements are hidden simultaneously.
+- Throttled Win32 owner focus/position queries in `CaptureExcludedWindow` to 20 Hz backed by event-driven `WM_MOVE` / `WM_ACTIVATE` / `WM_SIZE` subclass invalidation, selective previous-dirty-rect clearing, and an empty-frame zero-overhead fast path.
 - Accelerated Vulkan private-window pixel conversion with 64-bit SWAR + `MemoryUtil` direct addressing (2-pixel transparent fast-skip and branchless opaque R/B swap) plus tight top-down dirty-rect tracking.
 - Switched `CaptureExcludedWindow` Win32 calls to JNA Direct Mapping over a single native scratch slab and enabled `UpdateLayeredWindowIndirect` (`prcDirty`) partial DWM uploads.
 - Added OpenGL `glScissor` bounding-box cropping, redundant GL state-change elision, and complete skip of OpenGL composite passes when the overlay target holds no visible pixels.
@@ -19,6 +21,8 @@
 
 ### Added
 
+- Public `livehider.text.PrivacyExemptions` (`setExempt`, `isExempt`, `getExempt`) API allowing downstream mods/party systems to exempt teammate UUIDs from both name anonymization (chat, TAB, nametags, scoreboards) and random skin replacement with immediate thread-safe cache refresh.
+- Expanded `IOverlayAPI` with `hasAnyActiveOverlay()` (4 Hz cached check) and a lightweight 240 Hz CPU/vector direct-draw channel (`DirectOverlayCanvas`, `DirectOverlayPainter`, `registerDirectOverlay` / `unregisterDirectOverlay`) rendered into a dedicated `WDA_EXCLUDEFROMCAPTURE` layered window without Vulkan GPU readback latency.
 - Minecraft 26.3 Fabric & NeoForge (`26.3.0.119`) support (SDL3 windowing + RenderPearl OpenGL & Vulkan) preserving all privacy, anonymization, redaction, scoreboard, sign, skin, and configuration-shield features.
 - Native Minecraft 26.2 / 26.3 / 26.4 Vulkan overlay presentation on Windows through a separate owned, click-through, capture-excluded layered window (`WDA_EXCLUDEFROMCAPTURE`). Private GPU targets are composed and read back asynchronously, with one in-flight readback and a 60 Hz update cap.
 - Backend-aware pre-stream capture instructions and allowlisted backend diagnostics. OpenGL retains the low-latency swap path and requires OBS Game Capture's **Capture third-party overlays** option to be disabled.
@@ -26,6 +30,9 @@
 
 ### Fixed
 
+- Fixed Windows Exclusive Fullscreen / DWM DirectFlip bypassing `CaptureExcludedWindow`: `WindowMixin` automatically forces DWM-composited borderless fullscreen with 1px width padding while any privacy overlay is active, hot-reapplying window mode without restart and restoring vanilla fullscreen when all overlays are disabled.
+- Fixed private HUD overlays floating over or flickering across non-chat screens (settings, inventory, pause, third-party mod UIs): un-overlayed non-chat screens now pause pure HUD overlays and synchronously invalidate in-flight readbacks and hide the private window via generation counters.
+- Converted all `System.nanoTime()` deadline comparisons across the overlay, presenter, window, and skin subsystems to wrap-safe `(now - deadline) >= 0L` arithmetic with explicit boolean flags, and hardened minimize/unfocus/resize/shutdown buffer and Win32 resource cleanup (`ClientLifecycleEvents.CLIENT_STOPPING` + deterministic JNA scratch release).
 - Hide the Vulkan private overlay window immediately during modal Win32 window drag/resize (`WM_ENTERSIZEMOVE`) and restore it at the new window coordinates on release (`WM_EXITSIZEMOVE`) so it never floats behind at the old position.
 - Prevent false-positive Vulkan `swapStalled` watchdog fallbacks after empty private frames (when `guiRegion` clears to `null`), keeping redirected HUD off the main capture target.
 - Inspect the queued Vulkan GUI render state in `beginDraw` rather than the swapped state, preventing a 1-frame empty check after cached HUD swaps.

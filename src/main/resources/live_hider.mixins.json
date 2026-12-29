@@ -13,6 +13,7 @@
     "GuiRendererMixin",
     "GameRendererMixin",
     "MinecraftMixin",
+    "WindowMixin",
     "ScreenMixin",
     "ClientPacketListenerMixin",
     "components.DebugHudMixin",

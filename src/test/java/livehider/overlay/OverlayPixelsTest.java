@@ -69,4 +69,33 @@ class OverlayPixelsTest {
         assertEquals(0x80204080, dst.getInt(idxMid));
         assertTrue(dirty[0] <= 1 && dirty[2] >= 2 && dirty[1] == 2 && dirty[3] == 3);
     }
+
+    @Test void convertsSubRectIntoLargerBottomUpDibAndClearsSubRectOnly() {
+        int dstW = 8, dstH = 6;
+        var dib = ByteBuffer.allocateDirect(dstW * dstH * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int subW = 3, subH = 2; // odd width tests SWAR + tail
+        var sub = ByteBuffer.allocateDirect(subW * subH * 4 + 16).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int srcOffset = 16;
+        // Fill sub-rect with opaque RGBA (R=0x11, G=0x22, B=0x33, A=0xff -> int 0xff332211)
+        for (int i = 0; i < subW * subH; i++) {
+            sub.putInt(srcOffset + i * 4, 0xff332211);
+        }
+        int[] dirty = new int[] { dstW, dstH, 0, 0 };
+        // Place at top-down (subX=4, subY=1) inside 8x6 DIB.
+        assertTrue(OverlayPixels.rgbaToBgraSubRect(sub, srcOffset, dib, dstW, dstH, 4, 1, subW, subH, dirty));
+        assertArrayEquals(new int[] { 4, 1, 7, 3 }, dirty);
+        // Bottom-up row for top-down y=1 is dstH - 1 - 1 = 4; BGRA int should be 0xff112233.
+        assertEquals(0xff112233, dib.getInt((4 * dstW + 4) * 4));
+        assertEquals(0xff112233, dib.getInt((3 * dstW + 6) * 4));
+        assertEquals(0, dib.getInt((5 * dstW + 0) * 4)); // untouched corner
+
+        // Second identical write reports unchanged.
+        dirty = new int[] { dstW, dstH, 0, 0 };
+        assertFalse(OverlayPixels.rgbaToBgraSubRect(sub, srcOffset, dib, dstW, dstH, 4, 1, subW, subH, dirty));
+
+        // Clear only the sub-rect and verify pixels are zeroed.
+        OverlayPixels.clearSubRect(dib, dstW, dstH, 4, 1, subW, subH);
+        assertEquals(0, dib.getInt((4 * dstW + 4) * 4));
+        assertEquals(0, dib.getInt((3 * dstW + 6) * 4));
+    }
 }
