@@ -51,6 +51,7 @@ public abstract class DefaultOverlayComponent implements IOverlayComponent {
     public void setOverlayEnabled(boolean value) {
         this.overlay = value;
         LiveHiderConfig.get().overlayComponents.put(this.getId(), value);
+        livehider.LiveHider.invalidateActiveOverlayCache();
     }
 
     @Override

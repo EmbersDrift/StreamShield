@@ -83,6 +83,8 @@ public final class OverlaySmoke {
             return;
         }
         if (phase == 0) {
+            livehider.component.OverlayComponentRegistry.addIgnoredScreen(ProbeScreen.class);
+            livehider.component.OverlayComponentRegistry.addIgnoredScreen(OneShotScreen.class);
             configureWindow(mc);
             result.addProperty("backend", com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().backendName());
             result.addProperty("guiWidth", mc.getWindow().getGuiScaledWidth());
@@ -121,6 +123,7 @@ public final class OverlaySmoke {
             require(!sidebar.contains("Vlyen") && !sidebar.contains("RULE_SHOULD_NOT_WIN") && sidebar.contains("MASK"), "scoreboardNamesTakePriorityAndSubstringsMatch");
             AllDefaultOverlayComponents.chat.setOverlayEnabled(true);
             AllDefaultOverlayComponents.chat.setAutoHideEnabled(false);
+            require(LiveHider.getAPI().hasAnyActiveOverlay(), "apiReportsActiveOverlay");
             mc.gui.setScreen(new ProbeScreen());
             GLFW.glfwFocusWindow(mc.getWindow().handle());
             focusProbe(mc);
@@ -310,6 +313,12 @@ public final class OverlaySmoke {
             } else if (ticks == 10) {
                 require(livehider.client.LiveHiderConfigScreen.isActiveConfigScreen(mc.gui.screen()),
                     "configScreenOpensAndRenders");
+                if ("Vulkan".equalsIgnoreCase(result.get("backend").getAsString())) {
+                    Object nativeWindow = field(field(LiveHider.getRenderer(), "windowPresenter"), "window");
+                    require(!livehider.overlay.platform.CaptureExcludedWindow.User32.INSTANCE.IsWindowVisible(
+                        (com.sun.jna.Pointer) field(nativeWindow, "window")),
+                        "nonChatScreenSuppressesPrivateHudOverlay");
+                }
                 mc.gui.setScreen(livehider.client.LiveHiderPreflightScreen.create(null));
             } else if (ticks == 20) {
                 require(livehider.client.LiveHiderPreflightScreen.isPreflightScreen(mc.gui.screen()),

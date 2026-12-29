@@ -182,6 +182,7 @@ public final class LiveHiderConfig {
         fresh.normalize();
         INSTANCE = fresh;
         INSTANCE.updateCache();
+        LiveHider.invalidateActiveOverlayCache();
         livehider.skin.RandomSkinManager.invalidateConfigCache();
         Redactor.setup();
         livehider.text.NameAnonymizer.invalidateDisplayNameCache();
@@ -210,6 +211,7 @@ public final class LiveHiderConfig {
             // Do not let the polling watcher replace the live config with an identical copy while
             // a Cloth Config screen still holds this instance for follow-up rule actions.
             markConfigWatcherCurrentFileState();
+            LiveHider.invalidateActiveOverlayCache();
             livehider.skin.RandomSkinManager.invalidateConfigCache();
             Redactor.setup();
             livehider.text.NameAnonymizer.invalidateDisplayNameCache();
@@ -317,6 +319,7 @@ public final class LiveHiderConfig {
 
     public static void refreshPrivacyState() {
         get().updateCache();
+        LiveHider.invalidateActiveOverlayCache();
         Redactor.setup();
         livehider.text.NameAnonymizer.invalidateDisplayNameCache();
         livehider.text.NameAnonymizer.refreshFromConnection();
